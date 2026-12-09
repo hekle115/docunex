@@ -242,12 +242,13 @@ export const documentRoutes = (deps: AppDeps): FastifyPluginAsync => async (app)
     const safeName = encodeURIComponent(v.filename);
     // Solo se muestran en línea los tipos seguros; el resto se descarga.
     const inlineOk = ['application/pdf', 'image/jpeg', 'image/png', 'text/plain'].includes(v.mime);
-    return reply
+    reply
       .header('Content-Type', v.mime === 'text/plain' ? 'text/plain; charset=utf-8' : v.mime)
       .header('Content-Disposition', `${q.download || !inlineOk ? 'attachment' : 'inline'}; filename*=UTF-8''${safeName}`)
-      .header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox")
-      .header('Cache-Control', 'private, no-store')
-      .send(data);
+      .header('Cache-Control', 'private, no-store');
+    // El visor de PDF del navegador no funciona dentro de un «sandbox»; para el resto, sí.
+    if (v.mime !== 'application/pdf') reply.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    return reply.send(data);
   });
 
   app.delete('/documents/:id', async (req: FastifyRequest) => {
