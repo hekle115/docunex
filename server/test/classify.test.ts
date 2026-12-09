@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { extractFields, parseEuro } from '../src/classify/fields.js';
+import { maskPII } from '../src/classify/mask.js';
+import { classifyByRules, type CabinetRule } from '../src/classify/rules.js';
+import { DEFAULT_CABINETS } from '../src/defaults.js';
+
+const cabinets: CabinetRule[] = DEFAULT_CABINETS.empresa.map(c => ({ ...c, id: c.slug }));
+const base = { filename: 'doc.pdf', fields: {}, matters: [], learned: new Map<string, string>() };
+
+describe('campos', () => {
+  it('extrae fecha, importe, NIF y número', () => {
+    const f = extractFields('FACTURA Nº F-2026/118\nFecha: 03/11/2026\nCIF: B-12345678\nTotal factura: 1.234,56 €');
+    expect(f).toMatchObject({ fecha: '2026-11-03', importe: 1234.56, nif: ['B12345678'], numero: 'F-2026/118' });
+  });
+  it('interpreta importes en formato español', () => {
+    expect(parseEuro('1.234,56')).toBe(1234.56);
+    expect(parseEuro('99.90')).toBe(99.9);
+  });
+});
+
+describe('enmascarado', () => {
+  it('oculta DNI, IBAN, correo, teléfono y nombres con tratamiento', () => {
+    const r = maskPII('Dña. María López García, DNI 12345678Z, IBAN ES91 2100 0418 4502 0005 1332, tel. 612 345 678, maria@correo.es');
+    expect(r.text).not.toMatch(/María|12345678Z|ES91|612|maria@/);
+    expect(r.counts).toMatchObject({ NOMBRE: 1, DNI: 1, IBAN: 1, TELEFONO: 1, EMAIL: 1 });
+  });
+  it('oculta nombres conocidos de clientes', () => {
+    expect(maskPII('Reunión con Construcciones Pérez', ['Construcciones Pérez']).text).toBe('Reunión con [NOMBRE]');
+  });
+  it('no oculta el CIF de una empresa', () => {
+    expect(maskPII('CIF B12345678').text).toBe('CIF B12345678');
+  });
+});
+
+describe('reglas', () => {
+  it('clasifica una factura con confianza alta', () => {
+    const r = classifyByRules({ ...base, cabinets, text: 'FACTURA nº 12. Base imponible 100,00. IVA 21%. Total a pagar 121,00 €. Vencimiento 30 días.' });
+    expect(r.cabinetId).toBe('facturas');
+    expect(r.confidence).toBeGreaterThanOrEqual(0.85);
+  });
+  it('sin coincidencias devuelve confianza 0', () => {
+    const r = classifyByRules({ ...base, cabinets, text: 'Lorem ipsum dolor sit amet' });
+    expect(r).toMatchObject({ cabinetId: null, confidence: 0 });
+  });
+  it('marca como sensible lo que huele a RRHH', () => {
+    const r = classifyByRules({ ...base, cabinets, text: 'Nómina de octubre. Salario base. Retención IRPF.' });
+    expect(r.cabinetId).toBe('rrhh');
+    expect(r.sensitive).toBe(true);
+  });
+  it('usa lo aprendido por NIF', () => {
+    const r = classifyByRules({ ...base, cabinets, text: 'algo', fields: { nif: ['B12345678'] }, learned: new Map([['B12345678', 'contratos']]) });
+    expect(r).toMatchObject({ cabinetId: 'contratos', confidence: 0.95 });
+  });
+  it('ignora lo aprendido si los NIF se contradicen', () => {
+    const learned = new Map([['B12345678', 'contratos'], ['A87654321', 'facturas']]);
+    const r = classifyByRules({ ...base, cabinets, text: 'nada', fields: { nif: ['B12345678', 'A87654321'] }, learned });
+    expect(r.confidence).toBe(0);
+  });
+  it('detecta el asunto por su referencia', () => {
+    const r = classifyByRules({ ...base, cabinets, text: 'En relación con el asunto 2026/045, adjunto...',
+      matters: [{ id: 'm1', reference: '2026/045', client_name: '', ai_excluded: true }] });
+    expect(r.matterId).toBe('m1');
+    expect(r.sensitive).toBe(true);
+  });
+});

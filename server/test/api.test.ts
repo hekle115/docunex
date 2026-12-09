@@ -1,0 +1,189 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import type { Db } from '../src/db.js';
+import { Client, FakeAi, setup, signup } from './helpers.js';
+
+const FACTURA = 'FACTURA Nº A-77\nFecha: 05/11/2026\nProveedor: Suministros Norte SL, CIF B11111111\nBase imponible 100,00 €\nIVA 21%\nTotal a pagar: 121,00 €';
+const DUDOSO = 'Le remitimos el documento solicitado sobre el inmueble de la calle Mayor para su revisión. Quedamos a su disposición para cualquier aclaración adicional.';
+
+let app: FastifyInstance, db: Db, ai: FakeAi, admin: Client;
+
+beforeAll(async () => {
+  ({ app, db, ai } = await setup());
+  admin = await signup(app, 'empresa', 'admin@empresa.test');
+});
+afterAll(async () => { await app.close(); await db.end(); });
+
+async function cabinetId(c: Client, slug: string): Promise<string> {
+  const r = await c.req('GET', '/api/cabinets');
+  return r.body.cabinets.find((x: { slug: string }) => x.slug === slug).id;
+}
+
+describe('sesión y seguridad', () => {
+  it('exige sesión', async () => {
+    expect((await new Client(app).req('GET', '/api/documents')).status).toBe(401);
+  });
+  it('rechaza peticiones sin la cabecera anti-CSRF', async () => {
+    const res = await app.inject({ method: 'POST', url: '/api/login', payload: { email: 'a@b.c', password: 'x' } });
+    expect(res.statusCode).toBe(403);
+  });
+  it('inicia sesión y devuelve el usuario', async () => {
+    const c = new Client(app);
+    expect((await c.req('POST', '/api/login', { email: 'ADMIN@empresa.test', password: 'contraseña-segura' })).status).toBe(200);
+    const me = await c.req('GET', '/api/me');
+    expect(me.body.user).toMatchObject({ email: 'admin@empresa.test', role: 'admin' });
+    expect(me.body.org.sector).toBe('empresa');
+  });
+  it('bloquea tras varios intentos fallidos', async () => {
+    const c = new Client(app);
+    for (let i = 0; i < 5; i++) await c.req('POST', '/api/login', { email: 'admin@empresa.test', password: 'mal' });
+    expect((await c.req('POST', '/api/login', { email: 'admin@empresa.test', password: 'contraseña-segura' })).status).toBe(429);
+  });
+});
+
+describe('entrada y clasificación', () => {
+  it('archiva una factura por reglas, extrae campos y cifra el archivo', async () => {
+    const up = await admin.upload('/api/documents', [{ name: 'factura_a77.txt', content: FACTURA }]);
+    expect(up.status).toBe(201);
+    const res = up.body.results[0];
+    expect(res).toMatchObject({ status: 'created', classifiedBy: 'rules' });
+    expect(res.cabinetId).toBe(await cabinetId(admin, 'facturas'));
+
+    const d = await admin.req('GET', `/api/documents/${res.id}`);
+    expect(d.body.document.fields).toMatchObject({ fecha: '2026-11-05', importe: 121, nif: ['B11111111'] });
+    expect(d.body.document.retain_until).toContain('2032-11-0'); // 6 años
+
+    const file = await admin.req('GET', `/api/documents/${res.id}/file`);
+    expect(file.raw.body).toBe(FACTURA);
+    const v = await db.query('SELECT storage_key FROM document_versions WHERE document_id = $1', [res.id]);
+    expect(v.rows[0].storage_key).toMatch(/\//);
+    expect(ai.calls).toHaveLength(0); // modo solo reglas
+  });
+
+  it('detecta duplicados', async () => {
+    const up = await admin.upload('/api/documents', [{ name: 'otra-copia.txt', content: FACTURA }]);
+    expect(up.body.results[0].status).toBe('duplicate');
+  });
+
+  it('lo dudoso va a «Por confirmar»', async () => {
+    const up = await admin.upload('/api/documents', [{ name: 'escrito.txt', content: DUDOSO }]);
+    expect(up.body.results[0].cabinetId).toBeNull();
+    const inbox = await admin.req('GET', '/api/documents?cabinet=inbox');
+    expect(inbox.body.documents.map((d: { title: string }) => d.title)).toContain('escrito');
+  });
+
+  it('en modo mixto envía a la IA solo texto enmascarado y lo registra', async () => {
+    expect((await admin.req('PATCH', '/api/org', { ai_mode: 'mixed' })).status).toBe(200);
+    ai.answer = { cabinet: 'correspondencia', confidence: 0.9, title: 'Remisión de documento del inmueble', fecha: '', importe: 0, reason: 'Es una carta' };
+    const text = DUDOSO + ' Firmado: D. Juan Martínez, DNI 12345678Z, juan@correo.es';
+    const up = await admin.upload('/api/documents', [{ name: 'carta.txt', content: text }]);
+    const res = up.body.results[0];
+    expect(res).toMatchObject({ classifiedBy: 'ai', cabinetId: await cabinetId(admin, 'correspondencia') });
+    const sent = ai.calls.at(-1)!;
+    expect(sent).not.toMatch(/Juan|12345678Z|juan@/);
+    expect(sent).toContain('[DNI]');
+    const log = await admin.req('GET', '/api/audit?action=ia.envio');
+    expect(log.body.entries[0].detail).toMatchObject({ modelo: 'modelo-de-prueba', ocultados: { DNI: 1, EMAIL: 1, NOMBRE: 1 } });
+    const d = await admin.req('GET', `/api/documents/${res.id}`);
+    expect(d.body.document.title).toBe('Remisión de documento del inmueble');
+  });
+
+  it('no envía a la IA lo que parece de un archivador excluido (RRHH)', async () => {
+    const before = ai.calls.length;
+    await admin.upload('/api/documents', [{ name: 'doc.txt', content: 'Documento interno sobre vacaciones del trabajador, para revisar con calma en la reunión.' }]);
+    expect(ai.calls.length).toBe(before);
+  });
+
+  it('aprende de una corrección por el NIF del emisor', async () => {
+    const t1 = 'Presupuesto de reforma. Emisor Obras Sur SL CIF B22222222. Importe estimado 5.000 €. Plazo de ejecución dos meses, materiales incluidos.';
+    const up = await admin.upload('/api/documents', [{ name: 'presupuesto1.txt', content: t1 }]);
+    const id = up.body.results[0].id;
+    const contratos = await cabinetId(admin, 'contratos');
+    await admin.req('PATCH', '/api/org', { ai_mode: 'rules' });
+    expect((await admin.req('PATCH', `/api/documents/${id}`, { cabinetId: contratos })).status).toBe(200);
+    const up2 = await admin.upload('/api/documents', [{ name: 'presupuesto2.txt', content: t1.replace('dos', 'tres') }]);
+    expect(up2.body.results[0]).toMatchObject({ cabinetId: contratos, confidence: 0.95 });
+  });
+});
+
+describe('búsqueda y flujo de aprobación', () => {
+  it('busca en el texto completo, con fragmento', async () => {
+    const r = await admin.req('GET', `/api/documents?q=${encodeURIComponent('suministros norte')}`);
+    expect(r.body.total).toBe(1);
+    expect(r.body.documents[0].snippet).toContain('«');
+  });
+
+  it('sigue el flujo borrador → revisión → aprobado y lo registra', async () => {
+    const list = await admin.req('GET', `/api/documents?cabinet=${await cabinetId(admin, 'facturas')}`);
+    const id = list.body.documents[0].id;
+    expect((await admin.req('POST', `/api/documents/${id}/status`, { status: 'aprobado' })).status).toBe(409);
+    expect((await admin.req('POST', `/api/documents/${id}/status`, { status: 'revision' })).status).toBe(200);
+    expect((await admin.req('POST', `/api/documents/${id}/status`, { status: 'rechazado' })).status).toBe(400);
+    expect((await admin.req('POST', `/api/documents/${id}/status`, { status: 'aprobado', comment: 'OK' })).status).toBe(200);
+    const d = await admin.req('GET', `/api/documents/${id}`);
+    expect(d.body.events[0]).toMatchObject({ kind: 'estado', detail: { de: 'revision', a: 'aprobado' } });
+  });
+
+  it('una nueva versión de un aprobado vuelve a revisión', async () => {
+    const list = await admin.req('GET', '/api/documents?status=aprobado');
+    const id = list.body.documents[0].id;
+    const up = await admin.upload(`/api/documents/${id}/versions`, [{ name: 'factura_a77_v2.txt', content: FACTURA + '\nCorregida' }]);
+    expect(up.body.version).toBe(2);
+    const d = await admin.req('GET', `/api/documents/${id}`);
+    expect(d.body.document.status).toBe('revision');
+    expect(d.body.versions).toHaveLength(2);
+    expect((await admin.req('GET', `/api/documents/${id}/file?version=1`)).raw.body).toBe(FACTURA);
+  });
+
+  it('impide borrar antes del plazo de conservación sin confirmar', async () => {
+    const list = await admin.req('GET', '/api/documents?status=revision');
+    const id = list.body.documents[0].id;
+    expect((await admin.req('DELETE', `/api/documents/${id}`, { reason: 'prueba' })).status).toBe(409);
+    expect((await admin.req('DELETE', `/api/documents/${id}`, { reason: 'prueba', force: true })).status).toBe(200);
+    expect((await admin.req('GET', `/api/documents/${id}`)).status).toBe(404);
+  });
+});
+
+describe('permisos y aislamiento', () => {
+  it('otra organización no ve nada de esta', async () => {
+    const other = await signup(app, 'despacho', 'otro@despacho.test');
+    const mine = await admin.req('GET', '/api/documents');
+    const id = mine.body.documents[0].id;
+    expect((await other.req('GET', '/api/documents')).body.total).toBe(0);
+    expect((await other.req('GET', `/api/documents/${id}`)).status).toBe(404);
+    expect((await other.req('GET', `/api/documents/${id}/file`)).status).toBe(404);
+    expect((await other.req('PATCH', `/api/documents/${id}`, { title: 'x' })).status).toBe(404);
+    const cabs = await other.req('GET', '/api/cabinets');
+    expect(cabs.body.cabinets.map((c: { slug: string }) => c.slug)).toContain('notificaciones');
+  });
+
+  it('un lector no puede subir ni cambiar', async () => {
+    await admin.req('POST', '/api/users', { email: 'lector@empresa.test', name: 'Lector', role: 'lector', password: 'otra-contraseña' });
+    const lector = new Client(app);
+    await lector.req('POST', '/api/login', { email: 'lector@empresa.test', password: 'otra-contraseña' });
+    expect((await lector.upload('/api/documents', [{ name: 'x.txt', content: 'hola' }])).status).toBe(403);
+    expect((await lector.req('GET', '/api/documents')).status).toBe(200);
+    expect((await lector.req('GET', '/api/audit')).status).toBe(403);
+  });
+
+  it('un asunto restringido solo lo ven sus miembros', async () => {
+    const m = await admin.req('POST', '/api/matters', { reference: 'EXP-2026-09', title: 'Reclamación', client_name: 'Talleres Ruiz', restricted: true });
+    expect(m.status).toBe(201);
+    await admin.req('POST', '/api/users', { email: 'editor@empresa.test', name: 'Editor', role: 'editor', password: 'otra-contraseña' });
+    const editor = new Client(app);
+    await editor.req('POST', '/api/login', { email: 'editor@empresa.test', password: 'otra-contraseña' });
+    const up = await admin.upload('/api/documents', [{ name: 'exp.txt', content: 'Escrito del expediente EXP-2026-09 de Talleres Ruiz sobre la reclamación de cantidad.' }]);
+    const id = up.body.results[0].id;
+    expect((await admin.req('GET', `/api/documents/${id}`)).body.document.matter_id).toBe(m.body.id);
+    expect((await editor.req('GET', `/api/documents/${id}`)).status).toBe(404);
+    expect((await editor.req('GET', '/api/matters')).body.matters).toHaveLength(0);
+    const users = (await admin.req('GET', '/api/users')).body.users;
+    await admin.req('PUT', `/api/matters/${m.body.id}/members`, { userIds: [users.find((u: { email: string }) => u.email === 'editor@empresa.test').id] });
+    expect((await editor.req('GET', `/api/documents/${id}`)).status).toBe(200);
+  });
+
+  it('no deja sin administradores', async () => {
+    const me = (await admin.req('GET', '/api/me')).body.user;
+    expect((await admin.req('PATCH', `/api/users/${me.id}`, { role: 'editor' })).status).toBe(409);
+  });
+});
