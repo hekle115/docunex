@@ -6,7 +6,8 @@ import { tx } from '../db.js';
 import { audit } from '../audit.js';
 import { requireRole, requireUser, type SessionUser } from '../auth.js';
 import { badRequest, HttpError, notFound } from '../errors.js';
-import { ingestFile } from '../ingest.js';
+import { ingestFile, ruleContext } from '../ingest.js';
+import { classifyByRules } from '../classify/rules.js';
 import { extractText, sniffMime } from '../extract.js';
 import { extractFields, normalizeNif } from '../classify/fields.js';
 import { FIELDS_VERSION } from '../refresh.js';
@@ -210,6 +211,43 @@ export const documentRoutes = (deps: AppDeps): FastifyPluginAsync => async (app)
         detail: { documentos: moved, destino: cabinet?.name ?? 'Por confirmar' }, ip: req.ip });
     });
     return { moved };
+  });
+
+  // Volver a clasificar lo que espera en «Por confirmar» con las palabras clave y lo aprendido de ahora.
+  app.post('/documents/reclassify', async (req) => {
+    const u = requireRole(req, 'editor');
+    const { org, cabinets, matters, learned } = await ruleContext(db, u.orgId);
+    const own = normalizeNif(org.tax_id ?? '');
+    const docs = (await db.query(
+      `SELECT d.id, d.text, d.fields, d.matter_id, d.doc_date, d.classification,
+              (SELECT v.filename FROM document_versions v WHERE v.document_id = d.id ORDER BY v.version DESC LIMIT 1) AS filename
+       FROM documents d WHERE d.cabinet_id IS NULL AND ${VISIBLE} LIMIT 5000`, vis(u))).rows;
+    let filed = 0;
+    await tx(db, async c => {
+      for (const d of docs) {
+        const fields = d.fields ?? {};
+        const r = classifyByRules({ text: d.text ?? '', filename: d.filename ?? '', fields: { ...fields, nif: ((fields.nif ?? []) as string[]).filter(n => n !== own) },
+          cabinets, matters, learned });
+        const cab = r.confidence >= org.ai_threshold ? cabinets.find(x => x.id === r.cabinetId) : undefined;
+        const classification = { ...(d.classification ?? {}), reglas: { cabinetId: r.cabinetId, confianza: r.confidence, motivo: r.reason },
+          sugerido: r.cabinetId ?? d.classification?.sugerido ?? null, motivo: r.reason };
+        if (!r.cabinetId) { classification.sugerido = d.classification?.sugerido ?? null; classification.motivo = d.classification?.motivo ?? r.reason; }
+        await c.query(
+          `UPDATE documents SET classification = $2, confidence = CASE WHEN $3::text IS NULL THEN confidence ELSE $4 END,
+             matter_id = coalesce(matter_id, $5), cabinet_id = $6, classified_by = CASE WHEN $6::uuid IS NULL THEN classified_by ELSE 'rules' END,
+             retain_until = CASE WHEN $7::int IS NULL THEN retain_until ELSE (coalesce(doc_date, created_at::date) + make_interval(years => $7::int))::date END,
+             updated_at = CASE WHEN $6::uuid IS NULL THEN updated_at ELSE now() END
+           WHERE id = $1`,
+          [d.id, classification, r.cabinetId, r.confidence, r.matterId, cab?.id ?? null, cab?.retention_years ?? null]);
+        if (cab) {
+          await c.query('INSERT INTO document_events (document_id, user_id, kind, detail) VALUES ($1,$2,$3,$4)',
+            [d.id, u.id, 'cambio', { archivador: cab.name, motivo: `Reclasificado: ${r.reason}` }]);
+          filed++;
+        }
+      }
+      await audit(c, { orgId: u.orgId, userId: u.id, action: 'documento.reclasificar', detail: { revisados: docs.length, archivados: filed }, ip: req.ip });
+    });
+    return { checked: docs.length, filed };
   });
 
   app.get('/documents/:id', async (req) => {

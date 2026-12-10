@@ -97,6 +97,39 @@ describe('reglas', () => {
     const r = classifyByRules({ ...base, cabinets, text: 'nada', fields: { nif: ['B12345678', 'A87654321'] }, learned });
     expect(r.confidence).toBe(0);
   });
+  describe('carpeta de una persona', () => {
+    // «Juan Pérez» con su DNI, y dentro sus facturas y recibos; además el archivador general de facturas.
+    const people: CabinetRule[] = [
+      ...cabinets,
+      { id: 'juan', slug: 'juan', name: 'Juan Pérez', keywords: ['12.345.678-Z', 'juan perez'], ai_excluded: false, parent_id: null },
+      { id: 'juan-fact', slug: 'juan-fact', name: 'Facturas', keywords: ['factura'], ai_excluded: false, parent_id: 'juan' },
+      { id: 'juan-rec', slug: 'juan-rec', name: 'Recibos', keywords: ['recibo'], ai_excluded: false, parent_id: 'juan' },
+    ];
+    it('lleva sus facturas a su carpeta, aunque el DNI venga escrito de otra forma', () => {
+      const r = classifyByRules({ ...base, cabinets: people, text: 'FACTURA nº 7. Cliente: J. Pérez, DNI 12345678Z. Base imponible 100,00. Total 121,00 €' });
+      expect(r.cabinetId).toBe('juan-fact');
+      expect(r.confidence).toBeGreaterThanOrEqual(0.85);
+    });
+    it('un documento suyo de otro tipo va a su carpeta y no al archivador general', () => {
+      const r = classifyByRules({ ...base, cabinets: people, text: 'Nómina de octubre. Salario base. Retención IRPF. Trabajador: 12 345 678 Z' });
+      expect(r.cabinetId).toBe('juan');
+    });
+    it('gana a lo aprendido de otro archivador', () => {
+      const r = classifyByRules({ ...base, cabinets: people, text: 'Recibo de luz. Titular 12345678-Z', fields: { nif: ['A11111111'] },
+        learned: new Map([['A11111111', 'facturas']]) });
+      expect(r.cabinetId).toBe('juan-rec');
+    });
+    it('lo aprendido no lleva a la carpeta de otra persona', () => {
+      const r = classifyByRules({ ...base, cabinets: people, text: 'FACTURA nº 9. Cliente: Pedro Gil, DNI 87654321X. Base imponible 100,00. Total 121,00 €',
+        fields: { nif: ['A11111111'] }, learned: new Map([['A11111111', 'juan-fact']]) });
+      expect(r.cabinetId).toBe('facturas');
+    });
+    it('dentro de su carpeta sí usa lo aprendido', () => {
+      const r = classifyByRules({ ...base, cabinets: people, text: 'Documento de 12345678Z', fields: { nif: ['A11111111', '12345678Z'] },
+        learned: new Map([['A11111111', 'juan-rec']]) });
+      expect(r).toMatchObject({ cabinetId: 'juan-rec', confidence: 0.95 });
+    });
+  });
   it('detecta el asunto por su referencia', () => {
     const r = classifyByRules({ ...base, cabinets, text: 'En relación con el asunto 2026/045, adjunto...',
       matters: [{ id: 'm1', reference: '2026/045', client_name: '', ai_excluded: true }] });

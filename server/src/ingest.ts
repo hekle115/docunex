@@ -7,7 +7,7 @@ import type { AiClassifier } from './classify/ai.js';
 import type { OcrEngine } from './ocr.js';
 import { extractFields, guessIssuer, normalizeNif } from './classify/fields.js';
 import { maskPII } from './classify/mask.js';
-import { classifyByRules, type CabinetRule } from './classify/rules.js';
+import { classifyByRules, type CabinetRule, type MatterRule } from './classify/rules.js';
 import { extractText, sniffMime } from './extract.js';
 import { FIELDS_VERSION } from './refresh.js';
 
@@ -38,6 +38,19 @@ export function titleFromFilename(filename: string): string {
   return base.slice(0, 200) || 'Documento sin título';
 }
 
+/** Lo que hace falta para clasificar con reglas: la organización, sus archivadores, asuntos abiertos y lo aprendido. */
+export async function ruleContext(db: Db, orgId: string) {
+  const org: { name: string; ai_mode: string; ai_threshold: number; tax_id: string | null } =
+    (await db.query('SELECT name, ai_mode, ai_threshold, tax_id FROM orgs WHERE id = $1', [orgId])).rows[0];
+  const cabinets: (CabinetRule & { retention_years: number | null })[] = (await db.query(
+    'SELECT id, slug, name, keywords, ai_excluded, retention_years, parent_id FROM cabinets WHERE org_id = $1 ORDER BY position', [orgId])).rows;
+  const matters: MatterRule[] = (await db.query(
+    'SELECT id, reference, client_name, ai_excluded FROM matters WHERE org_id = $1 AND NOT closed', [orgId])).rows;
+  const learned = new Map<string, string>((await db.query(
+    "SELECT value, cabinet_id FROM learned_rules WHERE org_id = $1 AND kind = 'nif'", [orgId])).rows.map(r => [r.value, r.cabinet_id]));
+  return { org, cabinets, matters, learned };
+}
+
 export async function ingestFile(deps: IngestDeps, input: IngestInput): Promise<IngestResult> {
   const { db } = deps;
   const sha256 = createHash('sha256').update(input.data).digest('hex');
@@ -48,13 +61,7 @@ export async function ingestFile(deps: IngestDeps, input: IngestInput): Promise<
   const text = await extractText(input.data, mime, input.filename, { ocr: deps.ocr });
   const fields = extractFields(text);
 
-  const org = (await db.query('SELECT name, ai_mode, ai_threshold, tax_id FROM orgs WHERE id = $1', [input.orgId])).rows[0];
-  const cabinets: (CabinetRule & { retention_years: number | null })[] = (await db.query(
-    'SELECT id, slug, name, keywords, ai_excluded, retention_years, parent_id FROM cabinets WHERE org_id = $1 ORDER BY position', [input.orgId])).rows;
-  const matters = (await db.query(
-    'SELECT id, reference, client_name, ai_excluded FROM matters WHERE org_id = $1 AND NOT closed', [input.orgId])).rows;
-  const learned = new Map<string, string>((await db.query(
-    "SELECT value, cabinet_id FROM learned_rules WHERE org_id = $1 AND kind = 'nif'", [input.orgId])).rows.map(r => [r.value, r.cabinet_id]));
+  const { org, cabinets, matters, learned } = await ruleContext(db, input.orgId);
 
   const ownNif = normalizeNif(org.tax_id ?? '');
   const issuerNifs = (fields.nif ?? []).filter(n => n !== ownNif);

@@ -219,6 +219,20 @@ describe('carpetas y tipos de organización', () => {
     expect(cabs.find((x: { id: string }) => x.id === nieta).parent_id).toBe(hija);
   });
 
+  it('«Volver a clasificar» archiva lo que espera con las palabras clave nuevas', async () => {
+    const c = await signup(app, 'empresa', 'reclas@empresa.test');
+    const up = await c.upload('/api/documents', [{ name: 'r.txt', content: 'Recibo de la cuota mensual. Titular: Juan Pérez, DNI 12.345.678-Z. Importe 30,00 €' },
+      { name: 's.txt', content: 'Nota suelta sin nada que la identifique, para guardar.' }]);
+    const [a, b] = up.body.results.map((x: { id: string }) => x.id);
+    const juan = (await c.req('POST', '/api/cabinets', { name: 'Juan Pérez', retention_years: 6, ai_excluded: false, keywords: ['12345678Z'] })).body.id;
+    const rec = (await c.req('POST', '/api/cabinets', { name: 'Recibos', retention_years: 6, ai_excluded: false, keywords: ['recibo'], parent_id: juan })).body.id;
+    expect((await c.req('GET', `/api/documents/${a}`)).body.document.cabinet_id).toBeNull();
+    const r = await c.req('POST', '/api/documents/reclassify', {});
+    expect(r.body).toMatchObject({ checked: 2, filed: 1 });
+    expect((await c.req('GET', `/api/documents/${a}`)).body.document.cabinet_id).toBe(rec);
+    expect((await c.req('GET', `/api/documents/${b}`)).body.document.cabinet_id).toBeNull();
+  });
+
   it('borrar una carpeta con documentos los mueve y sube sus subcarpetas', async () => {
     const c = await signup(app, 'empresa', 'borrar@empresa.test');
     const vieja = (await c.req('POST', '/api/cabinets', { name: 'Vieja', retention_years: 6, ai_excluded: false, keywords: [] })).body.id;

@@ -122,7 +122,7 @@ function CabinetsTab({ cabinets, personal, onChanged }: { cabinets: Folder[]; pe
   const excluded = edit?.id ? branch(cabinets, edit.id) : new Set<string>();
   return (
     <div>
-      <p className="muted small">Las subcarpetas heredan las palabras clave de su carpeta y ganan cuando además coinciden las suyas. Al abrir una carpeta ves también lo que hay en sus subcarpetas. Para llenar una carpeta nueva: selecciona documentos en la lista y usa «Mover a…», arrástralos a la carpeta del menú, o entra en ella y sube los archivos ahí. Cuando tenga unos cuantos, pulsa «Editar» y DocuOrd te propondrá palabras clave.</p>
+      <p className="muted small">Las subcarpetas heredan las palabras clave de su carpeta y ganan cuando además coinciden las suyas. Para una carpeta por persona o empresa, pon su DNI o NIF entre las palabras clave: todo lo que lo lleve irá a esa carpeta, sea del tipo que sea, y dentro a la subcarpeta que corresponda (Facturas, Recibos…). Al abrir una carpeta ves también lo que hay en sus subcarpetas. Para llenar una carpeta nueva: selecciona documentos en la lista y usa «Mover a…», arrástralos a la carpeta del menú, o entra en ella y sube los archivos ahí. Cuando tenga unos cuantos, pulsa «Editar» y DocuOrd te propondrá palabras clave.</p>
       <table className="list">
         <thead><tr><th>Archivador</th><th>Conservar</th>{!personal && <th>IA</th>}<th>Palabras clave</th><th /></tr></thead>
         <tbody>{cabinets.map(c => (

@@ -84,6 +84,15 @@ export function Documents({ view, incoming, session, cabinets, matters, onChange
       await load(); onChanged();
     } catch (e) { setNotice((e as Error).message); }
   }
+  async function reclassify() {
+    setBusy(true); setNotice('');
+    try {
+      const r = await api.send<{ checked: number; filed: number }>('POST', '/api/documents/reclassify', {});
+      setNotice(r.filed ? `${r.filed} de ${r.checked} documento${r.checked === 1 ? '' : 's'} archivado${r.filed === 1 ? '' : 's'} con las palabras clave actuales.`
+        : 'Ninguno se puede archivar todavía con seguridad: revisa las palabras clave o archívalos a mano.');
+      await load(); onChanged();
+    } catch (e) { setNotice((e as Error).message); } finally { setBusy(false); }
+  }
   const toggle = (id: string) => setChecked(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const allChecked = docs.length > 0 && docs.every(d => checked.has(d.id));
   const isFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files');
@@ -111,6 +120,8 @@ export function Documents({ view, incoming, session, cabinets, matters, onChange
           Filtros{active > 0 && ` (${active})`}
         </button>
         {canEdit && <>
+          {view.cabinet === 'inbox' && docs.length > 0 && <button disabled={busy} onClick={reclassify}
+            title="Aplica las palabras clave y carpetas actuales a lo que espera aquí">Volver a clasificar</button>}
           <button className="primary" disabled={busy} title={into ? `Se guardan directamente en «${into.path}»` : 'DocuOrd los clasifica solo'}
             onClick={() => fileInput.current?.click()}>{busy ? 'Procesando…' : into ? 'Subir aquí' : 'Subir documentos'}</button>
           <input ref={fileInput} type="file" multiple hidden onChange={e => { upload([...(e.target.files ?? [])]); e.target.value = ''; }} />
@@ -127,7 +138,7 @@ export function Documents({ view, incoming, session, cabinets, matters, onChange
           {active > 0 && <button type="button" className="link" onClick={() => setF(NO_FILTERS)}>Quitar filtros</button>}
         </div>
       </div>}
-      {view.cabinet === 'inbox' && <p className="hint">Documentos que el sistema no ha podido archivar con seguridad. Ábrelos, revisa la sugerencia y elige su archivador: DocuOrd aprende de cada corrección.</p>}
+      {view.cabinet === 'inbox' && <p className="hint">Documentos que el sistema no ha podido archivar con seguridad. Ábrelos, revisa la sugerencia y elige su archivador: DocuOrd aprende de cada corrección. Si has cambiado palabras clave o carpetas, pulsa «Volver a clasificar».</p>}
       {notice && <p className="notice">{notice}</p>}
       {canEdit && checked.size > 0 && <div className="bulk">
         <b>{checked.size} seleccionado{checked.size > 1 ? 's' : ''}</b>

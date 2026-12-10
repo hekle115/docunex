@@ -6,7 +6,7 @@ interface Entry { id: number; action: string; target_type: string | null; target
 const LABEL: Record<string, string> = {
   'sesion.inicio': 'Inicio de sesión', 'sesion.fallida': 'Intento de acceso fallido', 'documento.crear': 'Documento creado',
   'documento.abrir': 'Ficha consultada', 'documento.ver': 'Documento visto', 'documento.descargar': 'Documento descargado',
-  'documento.cambiar': 'Documento modificado', 'documento.estado': 'Cambio de estado', 'documento.version': 'Nueva versión',
+  'documento.cambiar': 'Documento modificado', 'documento.mover': 'Documentos movidos', 'documento.reclasificar': 'Volver a clasificar', 'documento.estado': 'Cambio de estado', 'documento.version': 'Nueva versión',
   'documento.borrar': 'Documento borrado', 'organizacion.crear': 'Organización creada', 'organizacion.cambiar': 'Ajustes cambiados',
   'usuario.crear': 'Usuario creado', 'usuario.cambiar': 'Usuario modificado', 'asunto.crear': 'Asunto creado', 'asunto.cambiar': 'Asunto modificado', 'asunto.borrar': 'Asunto borrado',
   'asunto.miembros': 'Miembros del asunto', 'archivador.crear': 'Archivador creado', 'archivador.cambiar': 'Archivador modificado', 'archivador.borrar': 'Archivador borrado', 'ia.envio': 'Envío a la IA', 'ia.error': 'Error de la IA',
