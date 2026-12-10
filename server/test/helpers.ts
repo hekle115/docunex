@@ -59,7 +59,7 @@ export class Client {
   }
 }
 
-export async function signup(app: FastifyInstance, sector: 'empresa' | 'despacho', email: string) {
+export async function signup(app: FastifyInstance, sector: string, email: string) {
   const c = new Client(app);
   const r = await c.req('POST', '/api/signup', { orgName: `Org ${email}`, sector, name: 'Admin', email, password: 'contraseña-segura' });
   if (r.status !== 201) throw new Error(JSON.stringify(r.body));

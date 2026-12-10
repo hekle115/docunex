@@ -3,7 +3,7 @@ import pg from 'pg';
 export interface QueryResult { rows: any[]; rowCount: number | null }
 export interface Queryable { query(sql: string, params?: unknown[]): Promise<QueryResult> }
 export interface DbClient extends Queryable { release(): void }
-/** Lo que Legajo necesita de una base de datos: un pg.Pool (nube) o PGlite (escritorio). */
+/** Lo que Docunex necesita de una base de datos: un pg.Pool (nube) o PGlite (escritorio). */
 export interface Db extends Queryable {
   connect(): Promise<DbClient>;
   end(): Promise<void>;

@@ -4,6 +4,8 @@ import { Login } from './Login';
 import { Documents } from './Documents';
 import { Settings } from './Settings';
 import { Audit } from './Audit';
+import { Setup, Unlock, type HotStatus } from './Personal';
+import { folderTree } from './folders';
 
 export type View =
   | { page: 'docs'; cabinet?: string; matter?: string; expired?: boolean }
@@ -14,12 +16,17 @@ export interface Session { user: User; org: Org }
 
 export function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [edition, setEdition] = useState<{ edition: 'cloud' | 'personal'; needsSetup: boolean; locked?: boolean } | null>(null);
+  const [hot, setHot] = useState<HotStatus | null>(null);
+  const [incoming, setIncoming] = useState(0);
   const [view, setView] = useState<View>({ page: 'docs', cabinet: 'inbox' });
   const [cabinets, setCabinets] = useState<Cabinet[]>([]);
   const [inbox, setInbox] = useState(0);
   const [matters, setMatters] = useState<Matter[]>([]);
+  const [closed, setClosed] = useState<Set<string>>(new Set());
 
   const loadMe = useCallback(() => {
+    api.get<{ edition: 'cloud' | 'personal'; needsSetup: boolean; locked?: boolean }>('/api/edition').then(setEdition);
     api.get<Session>('/api/me').then(setSession).catch(e => {
       if (e instanceof ApiError && e.status === 401) setSession(null); else throw e;
     });
@@ -31,23 +38,51 @@ export function App() {
 
   useEffect(loadMe, [loadMe]);
   useEffect(() => { if (session) refreshNav(); }, [session, refreshNav]);
+  // Edición personal: estado de la carpeta caliente en la barra lateral, y refresco cuando entra algo.
+  useEffect(() => {
+    if (session?.org.edition !== 'personal') return;
+    let last = -1;
+    const poll = () => api.get<{ hot: HotStatus }>('/api/personal').then(r => {
+      setHot(r.hot);
+      if (last !== -1 && r.hot.processed !== last) { refreshNav(); setIncoming(n => n + 1); }
+      last = r.hot.processed;
+    }).catch(() => undefined);
+    poll();
+    const t = setInterval(poll, 5000);
+    return () => clearInterval(t);
+  }, [session, refreshNav]);
 
-  if (session === undefined) return <div className="center muted">Cargando…</div>;
+  if (session === undefined || edition === null) return <div className="center muted">Cargando…</div>;
+  if (session === null && edition.edition === 'personal') {
+    return edition.needsSetup ? <Setup onDone={loadMe} />
+      : edition.locked ? <Unlock onDone={loadMe} />
+      : <div className="center muted">La sesión ha caducado. Cierra Docunex (Archivo → Salir) y vuelve a abrirlo.</div>;
+  }
   if (session === null) return <Login onDone={loadMe} />;
+  const personal = session.org.edition === 'personal';
 
   const logout = async () => { await api.send('POST', '/api/logout'); setSession(null); };
   const isAdmin = session.user.role === 'admin';
   const openMatters = matters.filter(m => !m.closed);
+  const labels = session.org.labels;
+  const folders = folderTree(cabinets);
+  // Una subcarpeta se oculta si alguno de sus padres está plegado.
+  const hidden = (id: string | null): boolean => {
+    for (let p = cabinets.find(c => c.id === id)?.parent_id; p; p = cabinets.find(c => c.id === p)?.parent_id) if (closed.has(p)) return true;
+    return false;
+  };
+  const toggle = (id: string) => setClosed(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const is = (v: Partial<View>) => JSON.stringify({ ...view }) === JSON.stringify({ page: 'docs', ...v });
 
   return (
     <div className="shell">
+      <div className="brand"><div>Docunex<small>Document Management Platform</small></div></div>
       <header className="top">
-        <div className="brand">Legajo <span>{session.org.name}</span></div>
-        <div className="who">
+        <div className="org-name">{session.org.name}</div>
+        {personal ? <div className="who">{session.user.name}</div> : <div className="who">
           {session.user.name} · {session.user.role}
           <button className="link light" onClick={logout}>Salir</button>
-        </div>
+        </div>}
       </header>
       <nav className="side">
         <button className={`nav inbox ${is({ cabinet: 'inbox' }) ? 'on' : ''}`} onClick={() => setView({ page: 'docs', cabinet: 'inbox' })}>
@@ -55,13 +90,18 @@ export function App() {
         </button>
         <button className={`nav ${is({}) ? 'on' : ''}`} onClick={() => setView({ page: 'docs' })}>Todos los documentos</button>
         <h4>Archivadores</h4>
-        {cabinets.map(c => (
-          <button key={c.id} className={`nav ${is({ cabinet: c.id }) ? 'on' : ''}`} onClick={() => setView({ page: 'docs', cabinet: c.id })}>
-            {c.name} <small>{c.count}</small>
-          </button>
+        {folders.filter(c => !hidden(c.id)).map(c => (
+          <div key={c.id} className="tree-row" style={{ paddingLeft: c.depth * 14 }}>
+            {c.hasChildren
+              ? <button className="caret" aria-label={closed.has(c.id) ? 'Desplegar' : 'Plegar'} onClick={() => toggle(c.id)}>{closed.has(c.id) ? '▸' : '▾'}</button>
+              : <span className="caret" />}
+            <button className={`nav ${is({ cabinet: c.id }) ? 'on' : ''}`} onClick={() => setView({ page: 'docs', cabinet: c.id })}>
+              {c.name} <small>{c.total}</small>
+            </button>
+          </div>
         ))}
-        {(session.org.sector === 'despacho' || openMatters.length > 0) && <>
-          <h4>Asuntos</h4>
+        {(labels.show || openMatters.length > 0) && <>
+          <h4>{labels.matters}</h4>
           {openMatters.length === 0 && <p className="muted small">Créalos en Ajustes</p>}
           {openMatters.map(m => (
             <button key={m.id} className={`nav ${is({ matter: m.id }) ? 'on' : ''}`} onClick={() => setView({ page: 'docs', matter: m.id })} title={m.title}>
@@ -72,12 +112,16 @@ export function App() {
         <h4>Gestión</h4>
         {isAdmin && <button className={`nav ${is({ expired: true }) ? 'on' : ''}`} onClick={() => setView({ page: 'docs', expired: true })}>Plazo de conservación cumplido</button>}
         <button className={`nav ${view.page === 'settings' ? 'on' : ''}`} onClick={() => setView({ page: 'settings' })}>Ajustes</button>
-        {isAdmin && <button className={`nav ${view.page === 'audit' ? 'on' : ''}`} onClick={() => setView({ page: 'audit' })}>Registro de auditoría</button>}
+        {isAdmin && <button className={`nav ${view.page === 'audit' ? 'on' : ''}`} onClick={() => setView({ page: 'audit' })}>{personal ? 'Actividad' : 'Registro de auditoría'}</button>}
+        {personal && hot && <button className="hot-status" onClick={() => setView({ page: 'settings' })} title={hot.dir ?? ''}>
+          <span className={`dot ${hot.error ? 'bad' : hot.running ? 'ok' : ''}`} />
+          {hot.error ? 'Carpeta caliente: no accesible' : hot.running ? 'Carpeta caliente activa' : 'Carpeta caliente desactivada'}
+        </button>}
       </nav>
       <main className="main">
-        {view.page === 'docs' && <Documents key={JSON.stringify(view)} view={view} session={session} cabinets={cabinets} matters={matters} onChanged={refreshNav} />}
-        {view.page === 'settings' && <Settings session={session} cabinets={cabinets} matters={matters} onChanged={() => { refreshNav(); loadMe(); }} />}
-        {view.page === 'audit' && <Audit />}
+        {view.page === 'docs' && <Documents key={JSON.stringify(view)} view={view} incoming={incoming} session={session} cabinets={folders} matters={matters} onChanged={refreshNav} />}
+        {view.page === 'settings' && <Settings session={session} cabinets={folders} matters={matters} onChanged={() => { refreshNav(); loadMe(); }} />}
+        {view.page === 'audit' && <Audit personal={personal} />}
       </main>
     </div>
   );

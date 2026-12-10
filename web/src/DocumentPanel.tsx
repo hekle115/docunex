@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, fmtDate, fmtDateTime, fmtSize, STATUS_LABEL, type Cabinet, type DocDetail, type Matter, type Status } from './api';
+import { api, fmtDate, fmtDateTime, fmtSize, STATUS_LABEL, type DocDetail, type Matter, type Status } from './api';
+import type { Folder } from './folders';
 import type { Session } from './App';
 
 const NEXT: Record<Status, Array<{ to: Status; label: string; adminOnly?: boolean }>> = {
@@ -19,7 +20,7 @@ function describeEvent(kind: string, d: Record<string, unknown>): string {
 }
 
 export function DocumentPanel({ id, session, cabinets, matters, onClose, onChanged }: {
-  id: string; session: Session; cabinets: Cabinet[]; matters: Matter[]; onClose: () => void; onChanged: () => void;
+  id: string; session: Session; cabinets: Folder[]; matters: Matter[]; onClose: () => void; onChanged: () => void;
 }) {
   const [data, setData] = useState<DocDetail | null>(null);
   const [error, setError] = useState('');
@@ -67,10 +68,10 @@ export function DocumentPanel({ id, session, cabinets, matters, onClose, onChang
           <label>Archivador
             <select disabled={!canEdit} value={d.cabinet_id ?? ''} onChange={e => patch({ cabinetId: e.target.value || null })}>
               <option value="">Por confirmar</option>
-              {cabinets.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {cabinets.map(c => <option key={c.id} value={c.id}>{c.path}</option>)}
             </select>
           </label>
-          <label>Asunto
+          <label>{session.org.labels.matter}
             <select disabled={!canEdit} value={d.matter_id ?? ''} onChange={e => patch({ matterId: e.target.value || null })}>
               <option value="">Ninguno</option>
               {matters.map(m => <option key={m.id} value={m.id}>{m.reference} · {m.title}</option>)}
@@ -79,7 +80,7 @@ export function DocumentPanel({ id, session, cabinets, matters, onClose, onChang
         </div>
         {!d.cabinet_id && suggested && canEdit && (
           <div className="suggest">
-            Sugerencia: <b>{suggested.name}</b> ({Math.round((d.confidence ?? 0) * 100)} %). {d.classification.motivo}
+            Sugerencia: <b>{suggested.path}</b> ({Math.round((d.confidence ?? 0) * 100)} %). {d.classification.motivo}
             <button className="small-btn" onClick={() => patch({ cabinetId: suggested.id })}>Confirmar</button>
           </div>
         )}

@@ -1,0 +1,247 @@
+// Docunex, edición personal para Windows: el servidor y la base de datos van dentro del programa.
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, session, shell, Tray, type MenuItemConstructorOptions } from 'electron';
+import { appendFileSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { FastifyInstance } from 'fastify';
+import { buildApp } from '../../server/src/app.js';
+import { COOKIE } from '../../server/src/auth.js';
+import { runMigrations } from '../../server/src/migrate.js';
+import { createTesseract, type OcrEngine } from '../../server/src/ocr.js';
+import { isBackup, Personal, personalSessionToken, restoreBackup } from '../../server/src/personal.js';
+import { createPglite, type PgliteDb } from '../../server/src/pglite.js';
+import { DiskStorage } from '../../server/src/storage.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const resources = path.join(here, '..');
+const startHidden = process.argv.includes('--oculto');
+
+const userData = app.getPath('userData');
+const paths = {
+  data: path.join(userData, 'datos'),
+  files: path.join(userData, 'archivos'),
+  log: path.join(userData, 'legajo.log'),
+  hotFolder: path.join(app.getPath('documents'), 'Docunex', 'Entrada'),
+  backups: path.join(app.getPath('documents'), 'Docunex', 'Copias'),
+};
+
+function log(msg: string): void {
+  try { appendFileSync(paths.log, `${new Date().toISOString()} ${msg}\n`); } catch { /* sin registro */ }
+}
+
+let server: FastifyInstance | null = null;
+let db: PgliteDb | null = null;
+let ocr: OcrEngine | null = null;
+let personal: Personal | null = null;
+let url = '';
+let win: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let quitting = false;
+let trayHintShown = false;
+
+const icon = () => nativeImage.createFromPath(path.join(resources, 'build', 'icon.png'));
+
+async function startServer(): Promise<void> {
+  mkdirSync(userData, { recursive: true });
+  mkdirSync(paths.hotFolder, { recursive: true });
+  db = await createPglite(paths.data);
+  await runMigrations(db, path.join(resources, 'migrations'));
+  const storage = new DiskStorage(paths.files);
+  ocr = createTesseract();
+  const ingest = { db, storage, ai: null, ocr, aiMaxChars: 0 };
+  const pdb = db;
+  personal = new Personal(db, ingest, { dumpDb: () => pdb.dump(), filesDir: paths.files, defaults: { hotFolder: paths.hotFolder, backupDir: paths.backups }, log });
+  server = await buildApp({
+    db, storage, ai: null, ocr, personal,
+    cookieSecure: false, sessionDays: 3650, maxUploadBytes: 200 * 1024 * 1024, aiMaxChars: 0, signupOpen: false,
+    webDir: path.join(resources, 'web'),
+  });
+  await server.listen({ port: 0, host: '127.0.0.1' });
+  const addr = server.server.address();
+  url = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+  await personal.start();
+
+  // El puerto cambia en cada arranque, así que la sesión se crea de nuevo. Con contraseña, se pide en la ventana.
+  await db.query('DELETE FROM sessions');
+  if (!(await personal.lock())) {
+    const token = await personalSessionToken(db, 3650);
+    if (token) {
+      await session.defaultSession.cookies.set({ url, name: COOKIE, value: token, httpOnly: true, sameSite: 'lax', expirationDate: Date.now() / 1000 + 3650 * 86400 });
+    }
+  }
+  log(`Servidor en ${url}`);
+}
+
+/** Con contraseña activada: cierra la sesión para que se vuelva a pedir. La carpeta caliente sigue funcionando. */
+async function relock(): Promise<boolean> {
+  if (!db || !personal || !(await personal.lock())) return false;
+  await db.query('DELETE FROM sessions');
+  await session.defaultSession.cookies.remove(url, COOKIE);
+  await win?.loadURL(url);
+  return true;
+}
+
+async function stopServer(): Promise<void> {
+  personal?.stop();
+  await server?.close().catch(() => undefined);
+  await ocr?.close().catch(() => undefined);
+  await db?.end().catch(() => undefined);
+  server = null; db = null; ocr = null; personal = null;
+}
+
+function createWindow(): void {
+  win = new BrowserWindow({
+    width: 1280, height: 840, minWidth: 900, minHeight: 600, title: 'Docunex', icon: icon(), show: false,
+    webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, plugins: true },
+  });
+  win.once('ready-to-show', () => { if (!startHidden) win?.show(); });
+  // Los enlaces externos se abren en el navegador; la ventana solo muestra Docunex.
+  win.webContents.setWindowOpenHandler(({ url: target }) => {
+    if (/^https?:\/\//.test(target) && !target.startsWith(url)) shell.openExternal(target);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, target) => { if (!target.startsWith(url)) e.preventDefault(); });
+  win.on('close', e => {
+    if (quitting) return;
+    // Cerrar la ventana no cierra Docunex: la carpeta caliente sigue funcionando.
+    e.preventDefault();
+    win?.hide();
+    relock().catch(err => log(`No se ha podido bloquear: ${(err as Error).message}`));
+    if (!trayHintShown && tray) {
+      trayHintShown = true;
+      tray.displayBalloon({ title: 'Docunex sigue funcionando', content: 'La carpeta caliente sigue activa. Para cerrarlo del todo: clic derecho en este icono → Salir.', iconType: 'info' });
+    }
+  });
+  win.loadURL(url);
+}
+
+function show(): void {
+  if (!win) createWindow();
+  win?.show();
+  win?.focus();
+}
+
+async function openHotFolder(): Promise<void> {
+  const s = await personal?.settings();
+  const dir = s?.hotFolder ?? paths.hotFolder;
+  mkdirSync(dir, { recursive: true });
+  await shell.openPath(dir);
+}
+
+async function backupNow(): Promise<void> {
+  try {
+    const dir = await personal!.backup();
+    dialog.showMessageBox({ type: 'info', title: 'Docunex', message: 'Copia de seguridad hecha', detail: dir });
+  } catch (e) {
+    dialog.showErrorBox('No se ha podido hacer la copia', (e as Error).message);
+  }
+}
+
+async function restore(): Promise<void> {
+  const r = await dialog.showOpenDialog({ title: 'Elige la carpeta de la copia (Docunex-copia-…)', properties: ['openDirectory'], defaultPath: (await personal?.settings())?.backupDir });
+  const dir = r.filePaths[0];
+  if (!dir) return;
+  if (!(await isBackup(dir))) { dialog.showErrorBox('Docunex', 'Esa carpeta no es una copia de Docunex. Elige una carpeta «Docunex-copia-…».'); return; }
+  const ok = await dialog.showMessageBox({
+    type: 'warning', buttons: ['Restaurar', 'Cancelar'], defaultId: 1, cancelId: 1, title: 'Restaurar una copia',
+    message: '¿Sustituir los documentos actuales por los de la copia?',
+    detail: `Copia: ${path.basename(dir)}\n\nLo actual no se borra: se aparta en la carpeta de datos de Docunex por si lo necesitas. Docunex se reiniciará.`,
+  });
+  if (ok.response !== 0) return;
+  try {
+    await stopServer();
+    await restoreBackup(dir, paths.data, paths.files);
+    log(`Restaurada la copia ${dir}`);
+  } catch (e) {
+    dialog.showErrorBox('No se ha podido restaurar', (e as Error).message);
+  }
+  quitting = true;
+  app.relaunch();
+  app.exit(0);
+}
+
+function quit(): void {
+  quitting = true;
+  app.quit();
+}
+
+function buildMenus(): void {
+  const template: MenuItemConstructorOptions[] = [
+    { label: 'Archivo', submenu: [
+      { label: 'Abrir la carpeta caliente', click: () => openHotFolder() },
+      { type: 'separator' },
+      { label: 'Hacer una copia de seguridad ahora', click: () => backupNow() },
+      { label: 'Restaurar una copia…', click: () => restore() },
+      { type: 'separator' },
+      { label: 'Bloquear (pide la contraseña)', accelerator: 'Ctrl+L', click: () => {
+        relock().then(done => { if (!done) dialog.showMessageBox({ type: 'info', title: 'Docunex', message: 'No hay contraseña puesta', detail: 'Puedes ponerla en Ajustes → Carpeta caliente y copias → Contraseña al abrir.' }); });
+      } },
+      { label: 'Salir de Docunex', accelerator: 'Ctrl+Q', click: quit },
+    ] },
+    { label: 'Ver', submenu: [
+      { label: 'Recargar', role: 'reload' },
+      { label: 'Aumentar', role: 'zoomIn' }, { label: 'Reducir', role: 'zoomOut' }, { label: 'Tamaño normal', role: 'resetZoom' },
+      { type: 'separator' }, { label: 'Pantalla completa', role: 'togglefullscreen' },
+    ] },
+    { label: 'Ayuda', submenu: [
+      { label: 'Abrir la carpeta de datos de Docunex', click: () => shell.openPath(userData) },
+      { label: `Acerca de Docunex ${app.getVersion()}`, click: () => dialog.showMessageBox({ type: 'info', title: 'Docunex', message: `Docunex ${app.getVersion()}`, detail: 'Edición personal. Tus documentos se guardan solo en este equipo.' }) },
+    ] },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+
+  tray = new Tray(icon().resize({ width: 16, height: 16 }));
+  tray.setToolTip('Docunex');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Abrir Docunex', click: show },
+    { label: 'Abrir la carpeta caliente', click: () => openHotFolder() },
+    { type: 'separator' },
+    { label: 'Salir', click: quit },
+  ]));
+  tray.on('click', show);
+}
+
+function registerIpc(): void {
+  const fromUs = (e: Electron.IpcMainInvokeEvent) => e.senderFrame?.url.startsWith(url) ?? false;
+  ipcMain.handle('legajo:pickFolder', async (e, current?: string) => {
+    if (!fromUs(e)) return null;
+    const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], defaultPath: typeof current === 'string' ? current : undefined });
+    return r.filePaths[0] ?? null;
+  });
+  ipcMain.handle('legajo:openPath', async (e, p: string) => {
+    if (!fromUs(e) || typeof p !== 'string') return;
+    mkdirSync(p, { recursive: true });
+    await shell.openPath(p);
+  });
+  ipcMain.handle('legajo:getAutoStart', e => fromUs(e) && app.getLoginItemSettings().openAtLogin);
+  ipcMain.handle('legajo:setAutoStart', (e, on: boolean) => {
+    if (fromUs(e)) app.setLoginItemSettings({ openAtLogin: !!on, args: ['--oculto'] });
+  });
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.setAppUserModelId('es.docunex.personal');
+  app.on('second-instance', show);
+  app.on('before-quit', () => { quitting = true; });
+  app.on('will-quit', e => {
+    if (!server) return;
+    e.preventDefault();
+    stopServer().finally(() => app.exit(0));
+  });
+  app.on('window-all-closed', () => { /* sigue en la bandeja */ });
+  app.whenReady().then(async () => {
+    try {
+      await startServer();
+    } catch (e) {
+      log(`Error al arrancar: ${(e as Error).stack}`);
+      dialog.showErrorBox('Docunex no ha podido arrancar', `${(e as Error).message}\n\nRegistro: ${paths.log}`);
+      app.exit(1);
+      return;
+    }
+    registerIpc();
+    buildMenus();
+    createWindow();
+  });
+}

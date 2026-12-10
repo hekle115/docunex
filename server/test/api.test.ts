@@ -187,3 +187,65 @@ describe('permisos y aislamiento', () => {
     expect((await admin.req('PATCH', `/api/users/${me.id}`, { role: 'editor' })).status).toBe(409);
   });
 });
+
+describe('carpetas y tipos de organización', () => {
+  it('cada tipo de organización tiene sus carpetas y nombres', async () => {
+    const sectors = (await new Client(app).req('GET', '/api/sectors')).body.sectors;
+    expect(sectors.map((s: { id: string }) => s.id)).toEqual(['despacho', 'asesoria', 'empresa', 'inmobiliaria', 'construccion', 'clinica']);
+    const obra = await signup(app, 'construccion', 'jefe@obras.test');
+    const me = (await obra.req('GET', '/api/me')).body;
+    expect(me.org.labels).toMatchObject({ matter: 'Obra', matters: 'Obras', client: 'Promotor' });
+    const slugs = (await obra.req('GET', '/api/cabinets')).body.cabinets.map((c: { slug: string }) => c.slug);
+    expect(slugs).toContain('certificaciones');
+    expect(slugs).not.toContain('notificaciones');
+    // Los nombres se pueden personalizar.
+    expect((await obra.req('PATCH', '/api/org', { labels: { matter: 'Reforma', matters: 'Reformas' } })).status).toBe(200);
+    expect((await obra.req('GET', '/api/me')).body.org.labels).toMatchObject({ matter: 'Reforma', matters: 'Reformas', client: 'Promotor' });
+  });
+
+  it('subcarpetas: el padre muestra también lo de sus hijas y no se permiten ciclos', async () => {
+    const c = await signup(app, 'empresa', 'sub@empresa.test');
+    const padre = (await c.req('POST', '/api/cabinets', { name: 'Clientes', retention_years: 6, ai_excluded: false, keywords: [] })).body.id;
+    const hija = (await c.req('POST', '/api/cabinets', { name: 'Clientes 2026', retention_years: 6, ai_excluded: false, keywords: [], parent_id: padre })).body.id;
+    const nieta = (await c.req('POST', '/api/cabinets', { name: 'Enero', retention_years: 6, ai_excluded: false, keywords: [], parent_id: hija })).body.id;
+    expect((await c.req('PATCH', `/api/cabinets/${padre}`, { name: 'Clientes', retention_years: 6, ai_excluded: false, keywords: [], parent_id: nieta })).status).toBe(400);
+    const up = await c.upload('/api/documents', [{ name: 'a.txt', content: 'Documento cualquiera de prueba para la carpeta' }]);
+    await c.req('PATCH', `/api/documents/${up.body.results[0].id}`, { cabinetId: nieta });
+    expect((await c.req('GET', `/api/documents?cabinet=${padre}`)).body.total).toBe(1);
+    expect((await c.req('GET', `/api/documents?cabinet=${hija}`)).body.total).toBe(1);
+    const cabs = (await c.req('GET', '/api/cabinets')).body.cabinets;
+    expect(cabs.find((x: { id: string }) => x.id === nieta).parent_id).toBe(hija);
+  });
+
+  it('borrar una carpeta con documentos los mueve y sube sus subcarpetas', async () => {
+    const c = await signup(app, 'empresa', 'borrar@empresa.test');
+    const vieja = (await c.req('POST', '/api/cabinets', { name: 'Vieja', retention_years: 6, ai_excluded: false, keywords: [] })).body.id;
+    const sub = (await c.req('POST', '/api/cabinets', { name: 'Sub', retention_years: 6, ai_excluded: false, keywords: [], parent_id: vieja })).body.id;
+    const otros = await cabinetId(c, 'otros');
+    const up = await c.upload('/api/documents', [{ name: 'b.txt', content: 'Documento que estaba en la carpeta vieja' }]);
+    const doc = up.body.results[0].id;
+    await c.req('PATCH', `/api/documents/${doc}`, { cabinetId: vieja });
+    expect((await c.req('DELETE', `/api/cabinets/${vieja}`)).status).toBe(409);
+    expect((await c.req('DELETE', `/api/cabinets/${vieja}?moveTo=${otros}`)).body).toMatchObject({ ok: true, moved: 1 });
+    const d = (await c.req('GET', `/api/documents/${doc}`)).body;
+    expect(d.document.cabinet_id).toBe(otros);
+    const cabs = (await c.req('GET', '/api/cabinets')).body.cabinets;
+    expect(cabs.find((x: { id: string }) => x.id === sub).parent_id).toBeNull();
+    // A «Por confirmar».
+    await c.req('PATCH', `/api/documents/${doc}`, { cabinetId: sub });
+    expect((await c.req('DELETE', `/api/cabinets/${sub}?moveTo=inbox`)).status).toBe(200);
+    expect((await c.req('GET', `/api/documents/${doc}`)).body.document.cabinet_id).toBeNull();
+  });
+
+  it('solo se borran asuntos sin documentos', async () => {
+    const c = await signup(app, 'despacho', 'asuntos@despacho.test');
+    const vacio = (await c.req('POST', '/api/matters', { reference: 'V-1', title: 'Vacío' })).body.id;
+    const lleno = (await c.req('POST', '/api/matters', { reference: 'L-1', title: 'Con documentos' })).body.id;
+    const up = await c.upload('/api/documents', [{ name: 'c.txt', content: 'Escrito del asunto con su referencia' }]);
+    await c.req('PATCH', `/api/documents/${up.body.results[0].id}`, { matterId: lleno });
+    expect((await c.req('DELETE', `/api/matters/${lleno}`)).status).toBe(409);
+    expect((await c.req('DELETE', `/api/matters/${vacio}`)).status).toBe(200);
+    const ids = (await c.req('GET', '/api/matters')).body.matters.map((m: { id: string }) => m.id);
+    expect(ids).toEqual([lleno]);
+  });
+});

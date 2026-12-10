@@ -6,6 +6,8 @@ export interface CabinetRule {
   name: string;
   keywords: string[];
   ai_excluded: boolean;
+  /** Archivador padre: una subcarpeta hereda sus palabras clave y gana si además coinciden las suyas. */
+  parent_id?: string | null;
 }
 export interface MatterRule {
   id: string;
@@ -64,8 +66,9 @@ export function classifyByRules(input: RuleInput): RuleResult {
     }
   }
 
-  // 3. Palabras clave de cada archivador (el nombre del archivo cuenta doble).
-  const scores = input.cabinets.map(c => {
+  // 3. Palabras clave de cada archivador (el nombre del archivo cuenta doble). Una subcarpeta suma las de sus padres.
+  const byId = new Map(input.cabinets.map(c => [c.id, c]));
+  const own = new Map(input.cabinets.map(c => {
     let s = 0;
     const hits: string[] = [];
     for (const kw of c.keywords) {
@@ -73,15 +76,31 @@ export function classifyByRules(input: RuleInput): RuleResult {
       const n = count(text, k) + 2 * count(name, k);
       if (n) { s += n; hits.push(kw); }
     }
-    return { c, s, hits };
-  }).sort((a, b) => b.s - a.s);
+    return [c.id, { s, hits }];
+  }));
+  const lineage = (c: CabinetRule): CabinetRule[] => {
+    const out: CabinetRule[] = [];
+    for (let x: CabinetRule | undefined = c; x && out.length < 10; x = x.parent_id ? byId.get(x.parent_id) : undefined) out.push(x);
+    return out;
+  };
+  const scores = input.cabinets.map(c => {
+    const line = lineage(c);
+    return {
+      c, line, own: own.get(c.id)!.s,
+      s: line.reduce((t, x) => t + own.get(x.id)!.s, 0),
+      hits: line.flatMap(x => own.get(x.id)!.hits),
+    };
+  // Con la misma puntuación gana la carpeta con coincidencias propias y, si no, la menos profunda.
+  }).sort((a, b) => b.s - a.s || Number(b.own > 0) - Number(a.own > 0) || a.line.length - b.line.length);
 
   const sensitive = scores.some(x => x.c.ai_excluded && x.s > 0) || !!matter?.ai_excluded;
   const best = scores[0];
   if (!best || best.s === 0) {
     return { cabinetId: null, confidence: 0, matterId: matter?.id ?? null, reason: 'Ninguna palabra clave coincide', sensitive };
   }
-  const second = scores[1]?.s ?? 0;
+  // El margen se mide frente a otras ramas, no frente a los padres o hijos del ganador.
+  const related = (x: typeof best) => x.line.some(y => y.id === best.c.id) || best.line.some(y => y.id === x.c.id);
+  const second = scores.find(x => x !== best && !related(x))?.s ?? 0;
   const margin = (best.s - second) / best.s;
   const confidence = Math.min(0.95, 0.35 + 0.1 * Math.min(best.s, 4) + 0.2 * margin);
   return {

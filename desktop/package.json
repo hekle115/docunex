@@ -1,0 +1,21 @@
+{
+  "name": "@legajo/desktop",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Legajo, edición personal para Windows",
+  "scripts": {
+    "icon": "node scripts/icon.mjs",
+    "bundle": "node scripts/build.mjs --bundle-only",
+    "build:win": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "pe-library": "^2.0.3",
+    "resedit": "^3.1.1",
+    "typescript": "^7.0.2"
+  }
+}

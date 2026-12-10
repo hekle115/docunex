@@ -1,13 +1,19 @@
-# Legajo
+# Docunex — Document Management Platform
 
-Gestor documental en la nube para despachos de abogados y empresas en España.
-Los documentos se clasifican solos en archivadores, y la IA es opcional y controlada.
+Gestor documental para despachos y empresas de cualquier sector en España, en dos ediciones con el mismo código:
+
+- **Nube** (`server` + `web`): varias organizaciones, usuarios y roles, archivos cifrados e IA opcional.
+- **Personal para Windows** (`desktop`): un solo usuario, sin cuentas ni nube ni IA. Base de datos integrada (PGlite),
+  OCR de PDF escaneados y **carpeta caliente** (`Documentos\Docunex\Entrada`) para la copiadora, con copias de seguridad diarias.
+  Una copia de la edición personal contiene la base de datos y los archivos: es la vía para pasar después a la nube.
+
+Los documentos se clasifican solos en archivadores.
 
 ## Qué hace esta versión (MVP, fase 1)
 
 - **Organizaciones** independientes (cada una solo ve lo suyo), con usuarios y roles: administrador, editor y solo lectura.
-- **Archivadores** con plazo de conservación, palabras clave y opción «excluido de la IA». Vienen ya creados según el tipo (despacho o empresa).
-- **Asuntos o expedientes**, con acceso restringido a sus miembros. Un documento se asigna solo a un asunto si contiene su referencia o el nombre del cliente.
+- **Archivadores** con plazo de conservación, palabras clave y opción «excluido de la IA». Admiten subcarpetas (hasta 4 niveles) y vienen creados según el tipo de organización: despacho de abogados, asesoría o gestoría, empresa general, inmobiliaria, construcción o clínica. Al borrar uno con documentos, se mueven a otro archivador.
+- **Asuntos o expedientes** (su nombre cambia según el tipo: obras, inmuebles, proyectos… y se puede personalizar), con acceso restringido a sus miembros. Un documento se asigna solo a un asunto si contiene su referencia o el nombre del cliente.
 - **Subida** de varios archivos a la vez, con detección de duplicados. Los archivos se guardan **cifrados** (AES-256-GCM).
 - **Clasificación mixta**:
   1. Lo aprendido de correcciones: si archivas a mano una factura de un emisor, las siguientes de ese NIF van solas al mismo sitio.
@@ -21,7 +27,7 @@ Los documentos se clasifican solos en archivadores, y la IA es opcional y contro
 - **Conservación**: fecha de conservación por archivador; no se puede borrar antes de esa fecha sin confirmarlo.
 - **Registro de auditoría**: accesos, consultas, descargas, cambios y cada envío a la IA (modelo, caracteres y qué se ocultó).
 
-Pendiente para las fases siguientes: lector de correo (IMAP / Microsoft 365 / Gmail), conector de escritorio con carpeta caliente, OCR de escaneos, doble factor, almacenamiento S3 en la UE, plazos judiciales y exportación de datos.
+Pendiente para las fases siguientes: lector de correo (IMAP / Microsoft 365 / Gmail), doble factor, almacenamiento S3 en la UE, plazos judiciales y exportación de datos.
 
 ## Puesta en marcha (desarrollo)
 
@@ -48,6 +54,18 @@ npm test
 ```
 
 Las pruebas cubren la clasificación, el enmascarado, los permisos, el aislamiento entre organizaciones, el flujo de aprobación, las versiones y la conservación. La IA se sustituye por una falsa en las pruebas.
+
+## Edición personal para Windows
+
+```bash
+npm run build:win    # desktop/release/Docunex-Setup-<versión>.exe
+```
+
+Se compila desde Linux sin Wine: electron-builder prepara la carpeta del programa, `resedit` pone el icono en el .exe
+y `makensis` (paquete `nsis`) crea el instalador con `desktop/build/installer.nsi`. Se instala para el usuario, sin
+permisos de administrador. El instalador no está firmado: Windows SmartScreen avisará la primera vez.
+
+Para probarla en Linux: `node desktop/scripts/build.mjs --bundle-only` y luego `npx electron desktop/stage`.
 
 ## Producción
 

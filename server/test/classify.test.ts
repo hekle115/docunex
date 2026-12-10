@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { extractFields, parseEuro } from '../src/classify/fields.js';
 import { maskPII } from '../src/classify/mask.js';
 import { classifyByRules, type CabinetRule } from '../src/classify/rules.js';
-import { DEFAULT_CABINETS } from '../src/defaults.js';
+import { flatCabinets, SECTORS } from '../src/sectors.js';
 
-const cabinets: CabinetRule[] = DEFAULT_CABINETS.empresa.map(c => ({ ...c, id: c.slug }));
+// Archivadores de empresa con sus subcarpetas (el id es el slug).
+const parentOf = new Map<string, string>();
+for (const c of SECTORS.empresa.cabinets) for (const ch of c.children ?? []) parentOf.set(ch.slug, c.slug);
+const cabinets: CabinetRule[] = flatCabinets('empresa').map(c => ({ ...c, id: c.slug, parent_id: parentOf.get(c.slug) ?? null }));
 const base = { filename: 'doc.pdf', fields: {}, matters: [], learned: new Map<string, string>() };
 
 describe('campos', () => {
@@ -44,8 +47,15 @@ describe('reglas', () => {
   });
   it('marca como sensible lo que huele a RRHH', () => {
     const r = classifyByRules({ ...base, cabinets, text: 'Nómina de octubre. Salario base. Retención IRPF.' });
-    expect(r.cabinetId).toBe('rrhh');
+    expect(r.cabinetId).toBe('rrhh-nominas');
     expect(r.sensitive).toBe(true);
+  });
+  it('una subcarpeta gana a su padre solo si coinciden sus propias palabras', () => {
+    const general = classifyByRules({ ...base, cabinets, text: 'Comunicado a todos los trabajadores sobre vacaciones y seguridad social.' });
+    expect(general.cabinetId).toBe('rrhh');
+    const baja = classifyByRules({ ...base, cabinets, text: 'Parte de baja por incapacidad temporal del trabajador.' });
+    expect(baja.cabinetId).toBe('rrhh-bajas');
+    expect(baja.confidence).toBeGreaterThanOrEqual(0.7);
   });
   it('usa lo aprendido por NIF', () => {
     const r = classifyByRules({ ...base, cabinets, text: 'algo', fields: { nif: ['B12345678'] }, learned: new Map([['B12345678', 'contratos']]) });

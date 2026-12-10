@@ -4,6 +4,7 @@ import type { AppDeps } from '../app.js';
 import { tx } from '../db.js';
 import { audit } from '../audit.js';
 import { createOrg } from '../orgs.js';
+import { labelsFor, SECTOR_IDS, SECTORS } from '../sectors.js';
 import { HttpError } from '../errors.js';
 import {
   COOKIE, checkLoginRate, clearLoginFailures, createSession, destroySession, hashPassword,
@@ -15,7 +16,7 @@ const Email = z.string().trim().toLowerCase().email().max(200);
 
 const Signup = z.object({
   orgName: z.string().trim().min(2).max(120),
-  sector: z.enum(['despacho', 'empresa']),
+  sector: z.enum(SECTOR_IDS),
   name: z.string().trim().min(2).max(120),
   email: Email,
   password: Password,
@@ -62,7 +63,12 @@ export const authRoutes = (deps: AppDeps): FastifyPluginAsync => async (app) => 
 
   app.get('/me', async (req) => {
     const user = requireUser(req);
-    const org = (await db.query('SELECT id, name, sector, ai_mode, ai_threshold, tax_id FROM orgs WHERE id = $1', [user.orgId])).rows[0];
-    return { user, org: { ...org, ai_available: !!deps.ai, edition: deps.personal ? 'personal' : 'cloud' } };
+    const { labels, ...org } = (await db.query('SELECT id, name, sector, ai_mode, ai_threshold, tax_id, labels FROM orgs WHERE id = $1', [user.orgId])).rows[0];
+    return { user, org: { ...org, labels: labelsFor(org.sector, labels), ai_available: !!deps.ai, edition: deps.personal ? 'personal' : 'cloud' } };
+  });
+
+  // Tipos de organización para los formularios de alta y de ajustes.
+  app.get('/sectors', async () => {
+    return { sectors: SECTOR_IDS.map(id => ({ id, name: SECTORS[id].name, labels: SECTORS[id].labels })) };
   });
 };

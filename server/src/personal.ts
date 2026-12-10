@@ -3,7 +3,8 @@ import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:
 import path from 'node:path';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
-import { createSession, hashPassword, requireRole, requireUser, setSessionCookie } from './auth.js';
+import { SECTOR_IDS } from './sectors.js';
+import { checkLoginRate, clearLoginFailures, createSession, hashPassword, recordLoginFailure, requireRole, requireUser, setSessionCookie, verifyPassword } from './auth.js';
 import type { Db } from './db.js';
 import { tx } from './db.js';
 import { HttpError } from './errors.js';
@@ -34,6 +35,17 @@ interface Settings {
 
 const KEEP_BACKUPS = 10;
 
+interface Lock { hash: string; recovery: string }
+
+/** Código de recuperación: 16 caracteres fáciles de copiar a mano (sin 0/O ni 1/I). */
+function recoveryCode(): string {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const b = randomBytes(16);
+  const raw = Array.from(b, x => abc[x % abc.length]).join('');
+  return raw.match(/.{4}/g)!.join('-');
+}
+const normRecovery = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
 export class Personal {
   readonly hot: HotFolder;
   private backupTimer: NodeJS.Timeout | null = null;
@@ -49,7 +61,7 @@ export class Personal {
 
   private async ingestHot(name: string, data: Buffer) {
     const o = await this.owner();
-    if (!o) throw new Error('Legajo aún no está configurado');
+    if (!o) throw new Error('Docunex aún no está configurado');
     return ingestFile(this.ingest, { orgId: o.orgId, userId: o.userId, filename: name, mime: '', data, source: 'carpeta' });
   }
 
@@ -64,6 +76,32 @@ export class Personal {
       lastBackup: s.lastBackup ?? null,
       lastBackupError: s.lastBackupError ?? null,
     };
+  }
+
+  /** Contraseña opcional al abrir (guardada aparte: nunca sale en los ajustes). */
+  async lock(): Promise<Lock | null> {
+    const r = await this.db.query("SELECT value FROM settings WHERE key = 'lock'");
+    const v = r.rows[0]?.value;
+    return v && typeof v.hash === 'string' ? v as Lock : null;
+  }
+
+  async setLock(lock: Lock | null): Promise<void> {
+    if (lock) {
+      await this.db.query(
+        "INSERT INTO settings (key, value) VALUES ('lock', $1::text::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+        [JSON.stringify(lock)]);
+    } else {
+      await this.db.query("DELETE FROM settings WHERE key = 'lock'");
+    }
+  }
+
+  /** ¿Vale como contraseña o como código de recuperación? */
+  async checkLock(secret: string): Promise<'password' | 'recovery' | null> {
+    const l = await this.lock();
+    if (!l) return null;
+    if (await verifyPassword(secret, l.hash)) return 'password';
+    if (await verifyPassword(normRecovery(secret), l.recovery)) return 'recovery';
+    return null;
   }
 
   async save(patch: Partial<Settings>): Promise<void> {
@@ -105,7 +143,7 @@ export class Personal {
   async backup(): Promise<string> {
     const s = await this.settings();
     const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
-    const dir = path.join(s.backupDir, `Legajo-copia-${stamp}`);
+    const dir = path.join(s.backupDir, `Docunex-copia-${stamp}`);
     try {
       await mkdir(dir, { recursive: true });
       const blob = await this.deps.dumpDb();
@@ -114,9 +152,9 @@ export class Personal {
         if ((e as { code?: string }).code !== 'ENOENT') throw e;
       });
       await writeFile(path.join(dir, 'LEEME.txt'),
-        'Copia de seguridad de Legajo.\r\nPara recuperarla: abre Legajo, menú Archivo → «Restaurar una copia…» y elige esta carpeta.\r\n' +
+        'Copia de seguridad de Docunex.\r\nPara recuperarla: abre Docunex, menú Archivo → «Restaurar una copia…» y elige esta carpeta.\r\n' +
         'Contiene todos tus documentos: guárdala en un lugar seguro (disco externo, OneDrive).\r\n');
-      const old = (await readdir(s.backupDir)).filter(n => n.startsWith('Legajo-copia-')).sort().reverse().slice(KEEP_BACKUPS);
+      const old = (await readdir(s.backupDir)).filter(n => n.startsWith('Docunex-copia-')).sort().reverse().slice(KEEP_BACKUPS);
       for (const n of old) await rm(path.join(s.backupDir, n), { recursive: true, force: true });
       await this.save({ lastBackup: new Date().toISOString(), lastBackupError: null });
       return dir;
@@ -133,16 +171,16 @@ export async function personalSessionToken(db: Db, days: number): Promise<string
   return r.rows[0] ? createSession(db, r.rows[0].id, days) : null;
 }
 
-/** Comprueba que una carpeta es una copia de Legajo válida. */
+/** Comprueba que una carpeta es una copia de Docunex válida. */
 export async function isBackup(dir: string): Promise<boolean> {
   try { return (await stat(path.join(dir, 'basedatos.tar.gz'))).isFile(); } catch { return false; }
 }
 
 /**
- * Restaura una copia. Se llama con Legajo parado. Lo actual no se borra: se aparta con la fecha.
+ * Restaura una copia. Se llama con Docunex parado. Lo actual no se borra: se aparta con la fecha.
  */
 export async function restoreBackup(backupDir: string, dataDir: string, filesDir: string): Promise<void> {
-  if (!(await isBackup(backupDir))) throw new Error('Esa carpeta no es una copia de Legajo');
+  if (!(await isBackup(backupDir))) throw new Error('Esa carpeta no es una copia de Docunex');
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
   for (const d of [dataDir, filesDir]) await rename(d, `${d}-antes-de-restaurar-${stamp}`).catch(() => undefined);
   const dump = await readFile(path.join(backupDir, 'basedatos.tar.gz'));
@@ -157,8 +195,12 @@ export async function restoreBackup(backupDir: string, dataDir: string, filesDir
 
 const Setup = z.object({
   orgName: z.string().trim().min(2).max(120),
-  sector: z.enum(['despacho', 'empresa']),
+  sector: z.enum(SECTOR_IDS),
   name: z.string().trim().min(2).max(120),
+});
+const LockBody = z.object({
+  password: z.string().min(4, 'Mínimo 4 caracteres').max(200).nullable(),
+  current: z.string().max(200).optional(),
 });
 const SettingsPatch = z.object({
   hotFolder: z.string().trim().min(1).max(500).optional(),
@@ -168,10 +210,46 @@ const SettingsPatch = z.object({
 });
 
 export const personalRoutes = (db: Db, p: Personal, cookie: { secure: boolean; days: number }): FastifyPluginAsync => async (app) => {
-  app.get('/edition', async () => ({ edition: 'personal', needsSetup: !(await p.owner()) }));
+  app.get('/edition', async () => ({ edition: 'personal', needsSetup: !(await p.owner()), locked: !!(await p.lock()) }));
+
+  // Abrir con la contraseña (o con el código de recuperación, que además la quita).
+  app.post('/unlock', async (req, reply) => {
+    const { password } = z.object({ password: z.string().min(1).max(200) }).parse(req.body);
+    checkLoginRate('unlock');
+    const how = await p.checkLock(password);
+    const o = await p.owner();
+    if (!how || !o) {
+      recordLoginFailure('unlock');
+      throw new HttpError(401, 'Contraseña incorrecta');
+    }
+    clearLoginFailures('unlock');
+    if (how === 'recovery') await p.setLock(null);
+    setSessionCookie(reply, await createSession(db, o.userId, cookie.days), cookie.secure, cookie.days);
+    return { ok: true, recovered: how === 'recovery' };
+  });
+
+  // Poner, cambiar o quitar la contraseña. Si ya hay una, hay que dar la actual.
+  app.post('/personal/lock', async (req) => {
+    requireRole(req, 'admin');
+    const b = LockBody.parse(req.body);
+    if (await p.lock()) {
+      checkLoginRate('unlock');
+      if (!b.current || !(await p.checkLock(b.current))) {
+        recordLoginFailure('unlock');
+        throw new HttpError(403, 'La contraseña actual no es correcta');
+      }
+    }
+    if (b.password === null) {
+      await p.setLock(null);
+      return { locked: false };
+    }
+    const code = recoveryCode();
+    await p.setLock({ hash: await hashPassword(b.password), recovery: await hashPassword(normRecovery(code)) });
+    return { locked: true, recoveryCode: code };
+  });
 
   app.post('/setup', async (req, reply) => {
-    if (await p.owner()) throw new HttpError(409, 'Legajo ya está configurado');
+    if (await p.owner()) throw new HttpError(409, 'Docunex ya está configurado');
     const b = Setup.parse(req.body);
     // Sin contraseña de uso: se genera una aleatoria que nadie conoce.
     const hash = await hashPassword(randomBytes(24).toString('base64url'));

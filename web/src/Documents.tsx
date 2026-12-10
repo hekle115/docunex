@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, fmtDate, fmtEuro, STATUS_LABEL, type Cabinet, type DocRow, type Matter, type Status } from './api';
+import { api, fmtDate, fmtEuro, STATUS_LABEL, type DocRow, type Matter, type Status } from './api';
 import type { Session, View } from './App';
 import { DocumentPanel } from './DocumentPanel';
+import type { Folder } from './folders';
 
 interface UploadResult { filename: string; status: 'created' | 'duplicate'; cabinetId?: string | null; classifiedBy?: string }
 
-export function Documents({ view, session, cabinets, matters, onChanged }: {
-  view: Extract<View, { page: 'docs' }>; session: Session; cabinets: Cabinet[]; matters: Matter[]; onChanged: () => void;
+export function Documents({ view, incoming, session, cabinets, matters, onChanged }: {
+  view: Extract<View, { page: 'docs' }>; incoming: number; session: Session; cabinets: Folder[]; matters: Matter[]; onChanged: () => void;
 }) {
   const [docs, setDocs] = useState<DocRow[]>([]);
   const [total, setTotal] = useState(0);
@@ -32,6 +33,8 @@ export function Documents({ view, session, cabinets, matters, onChanged }: {
   }, [view, q, status]);
 
   useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [load, q]);
+  // Han entrado documentos por la carpeta caliente: se recarga la lista.
+  useEffect(() => { if (incoming) load(); }, [incoming, load]);
 
   async function upload(files: File[]) {
     if (!files.length || !canEdit) return;
@@ -47,11 +50,11 @@ export function Documents({ view, session, cabinets, matters, onChanged }: {
     } catch (e) { setNotice((e as Error).message); } finally { setBusy(false); }
   }
 
-  const cabName = (id: string | null) => cabinets.find(c => c.id === id)?.name;
+  const cabName = (id: string | null) => cabinets.find(c => c.id === id)?.path;
   const heading = view.expired ? 'Plazo de conservación cumplido'
     : view.cabinet === 'inbox' ? 'Por confirmar'
     : view.cabinet ? cabName(view.cabinet)
-    : view.matter ? (() => { const m = matters.find(x => x.id === view.matter); return m ? `${m.reference} · ${m.title}` : 'Asunto'; })()
+    : view.matter ? (() => { const m = matters.find(x => x.id === view.matter); return m ? `${m.reference} · ${m.title}` : session.org.labels.matter; })()
     : 'Todos los documentos';
 
   return (
@@ -71,7 +74,7 @@ export function Documents({ view, session, cabinets, matters, onChanged }: {
           <input ref={fileInput} type="file" multiple hidden onChange={e => { upload([...(e.target.files ?? [])]); e.target.value = ''; }} />
         </>}
       </div>
-      {view.cabinet === 'inbox' && <p className="hint">Documentos que el sistema no ha podido archivar con seguridad. Ábrelos, revisa la sugerencia y elige su archivador: Legajo aprende de cada corrección.</p>}
+      {view.cabinet === 'inbox' && <p className="hint">Documentos que el sistema no ha podido archivar con seguridad. Ábrelos, revisa la sugerencia y elige su archivador: Docunex aprende de cada corrección.</p>}
       {notice && <p className="notice">{notice}</p>}
       {docs.length === 0 ? (
         <div className="empty">{q ? 'Ningún documento coincide con la búsqueda.' : canEdit ? 'No hay documentos. Arrastra archivos aquí o pulsa «Subir documentos».' : 'No hay documentos.'}</div>
@@ -83,7 +86,7 @@ export function Documents({ view, session, cabinets, matters, onChanged }: {
               <tr key={d.id} className={selected === d.id ? 'sel' : ''} onClick={() => setSelected(d.id)}>
                 <td>
                   <div className="title">{d.title}</div>
-                  <div className="muted small">{d.filename}{d.classified_by === 'ai' && ' · clasificado con IA'}</div>
+                  <div className="muted small">{d.filename}{d.source === 'carpeta' && ' · carpeta caliente'}{d.classified_by === 'ai' && ' · clasificado con IA'}</div>
                   {d.snippet && <div className="snippet small">{d.snippet}</div>}
                 </td>
                 <td>{d.cabinet_id ? cabName(d.cabinet_id) : d.suggested_cabinet_id

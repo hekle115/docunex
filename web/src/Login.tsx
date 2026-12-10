@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api } from './api';
+import { SectorSelect } from './folders';
 
 export function Login({ onDone }: { onDone: () => void }) {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
@@ -21,15 +22,13 @@ export function Login({ onDone }: { onDone: () => void }) {
   return (
     <div className="login">
       <form className="card" onSubmit={submit}>
-        <h1>Legajo</h1>
-        <p className="muted">Gestión documental para despachos y empresas</p>
+        <h1>Docunex</h1>
+        <p className="tagline">Document Management Platform</p>
+        <p className="muted">Gestión documental para despachos y empresas de cualquier sector</p>
         {mode === 'signup' && <>
           <label>Nombre de la organización<input required value={f.orgName} onChange={set('orgName')} /></label>
           <label>Tipo
-            <select value={f.sector} onChange={set('sector')}>
-              <option value="despacho">Despacho de abogados</option>
-              <option value="empresa">Empresa</option>
-            </select>
+            <SectorSelect value={f.sector} onChange={v => setF({ ...f, sector: v })} />
           </label>
           <label>Tu nombre<input required value={f.name} onChange={set('name')} /></label>
         </>}

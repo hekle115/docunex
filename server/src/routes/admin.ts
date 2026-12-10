@@ -6,6 +6,8 @@ import { hashPassword, requireRole, requireUser } from '../auth.js';
 import { badRequest, HttpError, notFound } from '../errors.js';
 import { normalizeNif } from '../classify/fields.js';
 import { Password } from './auth.js';
+import { tx } from '../db.js';
+import { SECTOR_IDS } from '../sectors.js';
 
 const Id = z.object({ id: z.string().uuid() });
 const OrgPatch = z.object({
@@ -13,13 +15,20 @@ const OrgPatch = z.object({
   ai_mode: z.enum(['rules', 'mixed']).optional(),
   ai_threshold: z.number().min(0).max(1).optional(),
   tax_id: z.string().trim().max(20).optional(),
+  sector: z.enum(SECTOR_IDS).optional(),
+  labels: z.object({
+    matter: z.string().trim().max(40), matters: z.string().trim().max(40),
+    client: z.string().trim().max(40), example: z.string().trim().max(40), show: z.boolean(),
+  }).partial().optional(),
 });
 const CabinetBody = z.object({
   name: z.string().trim().min(1).max(80),
   retention_years: z.number().int().min(0).max(100),
   ai_excluded: z.boolean(),
   keywords: z.array(z.string().trim().min(2).max(60)).max(100),
+  parent_id: z.string().uuid().nullable().default(null),
 });
+const MAX_DEPTH = 4;
 const MatterBody = z.object({
   reference: z.string().trim().min(2).max(60),
   title: z.string().trim().min(2).max(200),
@@ -53,8 +62,9 @@ export const adminRoutes = (deps: AppDeps): FastifyPluginAsync => async (app) =>
     const body = OrgPatch.parse(req.body);
     if (body.ai_mode === 'mixed' && !deps.ai) throw badRequest('La IA no está configurada en este servidor');
     if (body.tax_id !== undefined) body.tax_id = normalizeNif(body.tax_id);
-    const sets = Object.keys(body).map((k, i) => `${k} = $${i + 2}`);
-    if (sets.length) await db.query(`UPDATE orgs SET ${sets.join(', ')} WHERE id = $1`, [u.orgId, ...Object.values(body)]);
+    const values = Object.entries(body).map(([k, v]) => k === 'labels' ? JSON.stringify(v) : v);
+    const sets = Object.keys(body).map((k, i) => k === 'labels' ? `labels = $${i + 2}::text::jsonb` : `${k} = $${i + 2}`);
+    if (sets.length) await db.query(`UPDATE orgs SET ${sets.join(', ')} WHERE id = $1`, [u.orgId, ...values]);
     await audit(db, { orgId: u.orgId, userId: u.id, action: 'organizacion.cambiar', detail: body, ip: req.ip });
     return { ok: true };
   });
@@ -63,7 +73,7 @@ export const adminRoutes = (deps: AppDeps): FastifyPluginAsync => async (app) =>
   app.get('/cabinets', async (req) => {
     const u = requireUser(req);
     const r = await db.query(
-      `SELECT c.id, c.slug, c.name, c.retention_years, c.ai_excluded, c.keywords, c.position,
+      `SELECT c.id, c.slug, c.name, c.retention_years, c.ai_excluded, c.keywords, c.position, c.parent_id,
               (SELECT count(*)::int FROM documents d WHERE d.cabinet_id = c.id AND d.deleted_at IS NULL) AS count
        FROM cabinets c WHERE c.org_id = $1 ORDER BY c.position, c.name`, [u.orgId]);
     const inbox = await db.query('SELECT count(*)::int AS n FROM documents WHERE org_id = $1 AND cabinet_id IS NULL AND deleted_at IS NULL', [u.orgId]);
@@ -73,12 +83,13 @@ export const adminRoutes = (deps: AppDeps): FastifyPluginAsync => async (app) =>
   app.post('/cabinets', async (req, reply) => {
     const u = requireRole(req, 'admin');
     const b = CabinetBody.parse(req.body);
+    await checkParent(u.orgId, null, b.parent_id);
     let slug = slugify(b.name);
     if ((await db.query('SELECT 1 FROM cabinets WHERE org_id = $1 AND slug = $2', [u.orgId, slug])).rowCount) slug = `${slug}-${Date.now().toString(36)}`;
     const r = await db.query(
-      `INSERT INTO cabinets (org_id, slug, name, retention_years, ai_excluded, keywords, position)
-       VALUES ($1,$2,$3,$4,$5,$6,(SELECT coalesce(max(position),0)+1 FROM cabinets WHERE org_id = $1)) RETURNING id`,
-      [u.orgId, slug, b.name, b.retention_years, b.ai_excluded, b.keywords]);
+      `INSERT INTO cabinets (org_id, slug, name, retention_years, ai_excluded, keywords, parent_id, position)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,(SELECT coalesce(max(position),0)+1 FROM cabinets WHERE org_id = $1)) RETURNING id`,
+      [u.orgId, slug, b.name, b.retention_years, b.ai_excluded, b.keywords, b.parent_id]);
     await audit(db, { orgId: u.orgId, userId: u.id, action: 'archivador.crear', targetType: 'archivador', targetId: r.rows[0].id, detail: b, ip: req.ip });
     return reply.code(201).send({ id: r.rows[0].id });
   });
@@ -87,23 +98,69 @@ export const adminRoutes = (deps: AppDeps): FastifyPluginAsync => async (app) =>
     const u = requireRole(req, 'admin');
     const { id } = Id.parse(req.params);
     const b = CabinetBody.parse(req.body);
-    const r = await db.query('UPDATE cabinets SET name=$3, retention_years=$4, ai_excluded=$5, keywords=$6 WHERE id=$1 AND org_id=$2',
-      [id, u.orgId, b.name, b.retention_years, b.ai_excluded, b.keywords]);
+    await checkParent(u.orgId, id, b.parent_id);
+    const r = await db.query('UPDATE cabinets SET name=$3, retention_years=$4, ai_excluded=$5, keywords=$6, parent_id=$7 WHERE id=$1 AND org_id=$2',
+      [id, u.orgId, b.name, b.retention_years, b.ai_excluded, b.keywords, b.parent_id]);
     if (!r.rowCount) throw notFound('Archivador');
     await audit(db, { orgId: u.orgId, userId: u.id, action: 'archivador.cambiar', targetType: 'archivador', targetId: id, detail: b, ip: req.ip });
     return { ok: true };
   });
 
+  // Borrar: sus documentos van a otro archivador (o a «Por confirmar») y sus subcarpetas suben un nivel.
   app.delete('/cabinets/:id', async (req) => {
     const u = requireRole(req, 'admin');
     const { id } = Id.parse(req.params);
-    const used = await db.query('SELECT 1 FROM documents WHERE cabinet_id = $1 AND org_id = $2 LIMIT 1', [id, u.orgId]);
-    if (used.rowCount) throw new HttpError(409, 'El archivador tiene documentos; muévelos antes de borrarlo');
-    const r = await db.query('DELETE FROM cabinets WHERE id = $1 AND org_id = $2', [id, u.orgId]);
-    if (!r.rowCount) throw notFound('Archivador');
-    await audit(db, { orgId: u.orgId, userId: u.id, action: 'archivador.borrar', targetType: 'archivador', targetId: id, ip: req.ip });
-    return { ok: true };
+    const { moveTo } = z.object({ moveTo: z.union([z.literal('inbox'), z.string().uuid()]).optional() }).parse(req.query);
+    const cab = (await db.query('SELECT id, name, parent_id FROM cabinets WHERE id = $1 AND org_id = $2', [id, u.orgId])).rows[0];
+    if (!cab) throw notFound('Archivador');
+    const docs = (await db.query('SELECT count(*)::int AS n FROM documents WHERE cabinet_id = $1', [id])).rows[0].n as number;
+    if (docs > 0 && !moveTo) throw new HttpError(409, `El archivador tiene ${docs} documento(s): indica adónde moverlos`);
+    let target: { id: string; name: string; retention_years: number } | null = null;
+    if (moveTo && moveTo !== 'inbox') {
+      if (moveTo === id) throw badRequest('Elige otro archivador de destino');
+      target = (await db.query('SELECT id, name, retention_years FROM cabinets WHERE id = $1 AND org_id = $2', [moveTo, u.orgId])).rows[0];
+      if (!target) throw badRequest('Archivador de destino no válido');
+    }
+    await tx(db, async c => {
+      if (docs > 0) {
+        const moved = await c.query(
+          `UPDATE documents SET cabinet_id = $2, updated_at = now(),
+             retain_until = CASE WHEN $3::int IS NULL THEN NULL ELSE (coalesce(doc_date, created_at::date) + make_interval(years => $3::int))::date END
+           WHERE cabinet_id = $1 RETURNING id`, [id, target?.id ?? null, target?.retention_years ?? null]);
+        for (const d of moved.rows) {
+          await c.query('INSERT INTO document_events (document_id, user_id, kind, detail) VALUES ($1,$2,$3,$4)',
+            [d.id, u.id, 'cambio', { archivador: target?.name ?? 'Por confirmar', motivo: `Se borró «${cab.name}»` }]);
+        }
+      }
+      // Lo aprendido sigue valiendo para el destino.
+      if (target) await c.query('UPDATE learned_rules SET cabinet_id = $2 WHERE cabinet_id = $1', [id, target.id]);
+      else await c.query('DELETE FROM learned_rules WHERE cabinet_id = $1', [id]);
+      await c.query('UPDATE cabinets SET parent_id = $2 WHERE parent_id = $1', [id, cab.parent_id]);
+      await c.query('DELETE FROM cabinets WHERE id = $1', [id]);
+      await audit(c, { orgId: u.orgId, userId: u.id, action: 'archivador.borrar', targetType: 'archivador', targetId: id,
+        detail: { nombre: cab.name, documentos: docs, destino: docs ? target?.name ?? 'Por confirmar' : undefined }, ip: req.ip });
+    });
+    return { ok: true, moved: docs };
   });
+
+  /** Comprueba que el archivador padre existe, que no crea un ciclo y que no se pasa de profundidad. */
+  async function checkParent(orgId: string, self: string | null, parent: string | null) {
+    if (!parent) return;
+    if (parent === self) throw badRequest('Un archivador no puede estar dentro de sí mismo');
+    const rows = (await db.query('SELECT id, parent_id FROM cabinets WHERE org_id = $1', [orgId])).rows as Array<{ id: string; parent_id: string | null }>;
+    const byId = new Map(rows.map(r => [r.id, r.parent_id]));
+    if (!byId.has(parent)) throw badRequest('Archivador padre no válido');
+    let depth = 1;
+    for (let p: string | null | undefined = parent; p; p = byId.get(p)) {
+      if (p === self) throw badRequest('No puedes meter un archivador dentro de una de sus subcarpetas');
+      if (++depth > MAX_DEPTH) throw badRequest(`Como mucho ${MAX_DEPTH} niveles de subcarpetas`);
+    }
+    // La rama que cuelga del archivador movido también cuenta.
+    if (self) {
+      const below = (id: string): number => Math.max(0, ...rows.filter(r => r.parent_id === id).map(r => 1 + below(r.id)));
+      if (depth + below(self) > MAX_DEPTH) throw badRequest(`Como mucho ${MAX_DEPTH} niveles de subcarpetas`);
+    }
+  }
 
   // ---- Asuntos (expedientes)
   app.get('/matters', async (req) => {
@@ -144,6 +201,23 @@ export const adminRoutes = (deps: AppDeps): FastifyPluginAsync => async (app) =>
     await db.query('UPDATE matters SET reference=$3, title=$4, client_name=$5, restricted=$6, ai_excluded=$7, closed=$8 WHERE id=$1 AND org_id=$2',
       [id, u.orgId, b.reference, b.title, b.client_name, b.restricted, b.ai_excluded, b.closed]);
     await audit(db, { orgId: u.orgId, userId: u.id, action: 'asunto.cambiar', targetType: 'asunto', targetId: id, detail: b, ip: req.ip });
+    return { ok: true };
+  });
+
+  // Solo se borran expedientes sin documentos; los de la papelera se quedan sin expediente.
+  app.delete('/matters/:id', async (req) => {
+    const u = requireRole(req, 'editor');
+    const { id } = Id.parse(req.params);
+    const m = (await db.query('SELECT reference, restricted FROM matters WHERE id = $1 AND org_id = $2', [id, u.orgId])).rows[0];
+    if (!m) throw notFound('Asunto');
+    if (m.restricted && u.role !== 'admin') {
+      const member = await db.query('SELECT 1 FROM matter_members WHERE matter_id = $1 AND user_id = $2', [id, u.id]);
+      if (!member.rowCount) throw notFound('Asunto');
+    }
+    const used = await db.query('SELECT 1 FROM documents WHERE matter_id = $1 AND deleted_at IS NULL LIMIT 1', [id]);
+    if (used.rowCount) throw new HttpError(409, 'Tiene documentos: quítalos o ciérralo en lugar de borrarlo');
+    await db.query('DELETE FROM matters WHERE id = $1', [id]);
+    await audit(db, { orgId: u.orgId, userId: u.id, action: 'asunto.borrar', targetType: 'asunto', targetId: id, detail: { reference: m.reference }, ip: req.ip });
     return { ok: true };
   });
 

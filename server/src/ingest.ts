@@ -47,7 +47,7 @@ export async function ingestFile(deps: IngestDeps, input: IngestInput): Promise<
 
   const org = (await db.query('SELECT ai_mode, ai_threshold, tax_id FROM orgs WHERE id = $1', [input.orgId])).rows[0];
   const cabinets: (CabinetRule & { retention_years: number })[] = (await db.query(
-    'SELECT id, slug, name, keywords, ai_excluded, retention_years FROM cabinets WHERE org_id = $1 ORDER BY position', [input.orgId])).rows;
+    'SELECT id, slug, name, keywords, ai_excluded, retention_years, parent_id FROM cabinets WHERE org_id = $1 ORDER BY position', [input.orgId])).rows;
   const matters = (await db.query(
     'SELECT id, reference, client_name, ai_excluded FROM matters WHERE org_id = $1 AND NOT closed', [input.orgId])).rows;
   const learned = new Map<string, string>((await db.query(

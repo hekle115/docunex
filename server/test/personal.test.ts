@@ -31,7 +31,7 @@ afterAll(async () => { personal.stop(); await app.close(); await ocr.close(); aw
 
 describe('edición personal', () => {
   it('pide configuración la primera vez y no tiene alta de cuentas', async () => {
-    expect((await c.req('GET', '/api/edition')).body).toEqual({ edition: 'personal', needsSetup: true });
+    expect((await c.req('GET', '/api/edition')).body).toEqual({ edition: 'personal', needsSetup: true, locked: false });
     expect((await c.req('POST', '/api/signup', { orgName: 'X', sector: 'empresa', name: 'X', email: 'x@x.es', password: '1234567890' })).status).toBe(403);
   });
 
@@ -41,6 +41,30 @@ describe('edición personal', () => {
     expect(me.body.org).toMatchObject({ name: 'Despacho Gil', edition: 'personal', ai_available: false });
     expect((await c.req('POST', '/api/setup', { orgName: 'Otra', sector: 'empresa', name: 'Otro' })).status).toBe(409);
     expect(await personalSessionToken(db, 1)).toMatch(/^[\w-]{40,}$/);
+  });
+
+  it('contraseña opcional al abrir, con código de recuperación', async () => {
+    const set = await c.req('POST', '/api/personal/lock', { password: '4821' });
+    expect(set.status).toBe(200);
+    const code: string = set.body.recoveryCode;
+    expect(code).toMatch(/^[A-Z2-9]{4}(-[A-Z2-9]{4}){3}$/);
+    expect((await c.req('GET', '/api/edition')).body.locked).toBe(true);
+    expect(JSON.stringify((await c.req('GET', '/api/personal')).body)).not.toContain('scrypt');
+    // Cambiarla exige la actual.
+    expect((await c.req('POST', '/api/personal/lock', { password: 'otra' })).status).toBe(403);
+    // Al abrir, sin sesión, hace falta la contraseña.
+    const fresh = new Client(app);
+    expect((await fresh.req('GET', '/api/me')).status).toBe(401);
+    expect((await fresh.req('POST', '/api/unlock', { password: '0000' })).status).toBe(401);
+    expect((await fresh.req('POST', '/api/unlock', { password: '4821' })).body).toEqual({ ok: true, recovered: false });
+    expect((await fresh.req('GET', '/api/me')).status).toBe(200);
+    // El código de recuperación también abre (en minúsculas y sin guiones) y quita la contraseña.
+    const other = new Client(app);
+    expect((await other.req('POST', '/api/unlock', { password: code.toLowerCase().replace(/-/g, '') })).body.recovered).toBe(true);
+    expect((await c.req('GET', '/api/edition')).body.locked).toBe(false);
+    // Ponerla y quitarla con la actual.
+    await c.req('POST', '/api/personal/lock', { password: 'clave-larga' });
+    expect((await c.req('POST', '/api/personal/lock', { password: null, current: 'clave-larga' })).body).toEqual({ locked: false });
   });
 
   it('rechaza peticiones que no van dirigidas a este equipo', async () => {

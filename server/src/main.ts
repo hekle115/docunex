@@ -25,4 +25,4 @@ const app = await buildApp({
   logger: true,
 });
 await app.listen({ port: config.port, host: '0.0.0.0' });
-console.log(`Legajo en http://localhost:${config.port} · IA ${config.ai.enabled ? `activada (${config.ai.model})` : 'desactivada (sin ANTHROPIC_API_KEY)'}`);
+console.log(`Docunex en http://localhost:${config.port} · IA ${config.ai.enabled ? `activada (${config.ai.model})` : 'desactivada (sin ANTHROPIC_API_KEY)'}`);

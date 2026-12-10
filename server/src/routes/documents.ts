@@ -101,7 +101,9 @@ export const documentRoutes = (deps: AppDeps): FastifyPluginAsync => async (app)
     const where = [VISIBLE];
     const add = (sql: string, v: unknown) => { params.push(v); where.push(sql.replace('?', `$${params.length}`)); };
     if (q.cabinet === 'inbox') where.push('d.cabinet_id IS NULL');
-    else if (q.cabinet) add('d.cabinet_id = ?', q.cabinet);
+    // Un archivador muestra también lo que hay en sus subcarpetas.
+    else if (q.cabinet) add(`d.cabinet_id IN (WITH RECURSIVE t AS (SELECT id FROM cabinets WHERE id = ?
+      UNION ALL SELECT c.id FROM cabinets c JOIN t ON c.parent_id = t.id) SELECT id FROM t)`, q.cabinet);
     if (q.matter) add('d.matter_id = ?', q.matter);
     if (q.status) add('d.status = ?', q.status);
     if (q.expired) where.push('d.retain_until IS NOT NULL AND d.retain_until < current_date');

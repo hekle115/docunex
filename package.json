@@ -1,12 +1,17 @@
 {
   "name": "legajo-saas",
   "private": true,
-  "workspaces": ["server", "web"],
+  "workspaces": [
+    "server",
+    "web",
+    "desktop"
+  ],
   "scripts": {
     "dev:server": "npm -w server run dev",
     "dev:web": "npm -w web run dev",
     "build": "npm -w server run build && npm -w web run build",
     "test": "npm -w server test",
-    "migrate": "npm -w server run migrate"
+    "migrate": "npm -w server run migrate",
+    "build:win": "npm -w web run build && npm -w desktop run build:win"
   }
 }
