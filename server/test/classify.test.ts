@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractFields, issuerName, parseEuro } from '../src/classify/fields.js';
+import { extractFields, guessIssuer, issuerName, parseEuro, repairedNifs } from '../src/classify/fields.js';
 import { maskPII } from '../src/classify/mask.js';
 import { classifyByRules, type CabinetRule } from '../src/classify/rules.js';
 import { flatCabinets, SECTORS } from '../src/sectors.js';
@@ -24,6 +24,19 @@ describe('campos', () => {
     expect(issuerName('Cliente: Bufete Ejemplo CIF B22222222', 'B22222222')).toBeUndefined();
     expect(issuerName('Servicios Técnicos Ofiprint SL\nCIF: B76543210\nC/ Mayor 12, 28001 Madrid', 'B76543210')).toBe('Servicios Técnicos Ofiprint SL');
     expect(issuerName('FACTURA\nCIF: B76543210', 'B76543210')).toBeUndefined();
+  });
+  it('encuentra el emisor aunque no esté junto a su NIF', () => {
+    // Por la forma jurídica, saltando el bloque del cliente y el nombre propio.
+    const t = 'FACTURA\nCliente:\nDistribuciones Mar SL\nC/ Sol 1\n\nReformas Hermanos Gil S.L.\nPol. Ind. Norte, nave 3\nTotal 100,00';
+    expect(guessIssuer(t, { ownName: 'Distribuciones Mar SL' })).toBe('Reformas Hermanos Gil S.L.');
+    expect(guessIssuer('Distribuciones Mar SL\nOficinas Centro SA', { ownName: 'Distribuciones Mar S.L.' })).toBe('Oficinas Centro SA');
+    expect(guessIssuer('Proveedor: Electricidad Ruiz, CIF B12345678\nTotal 5,00')).toBe('Electricidad Ruiz');
+    expect(guessIssuer('Inscrita en el Registro Mercantil de Madrid SL\nTotal 5,00')).toBeUndefined();
+    expect(guessIssuer('Gracias por su compra')).toBeUndefined();
+  });
+  it('repara el NIF que el OCR lee mal', () => {
+    expect(repairedNifs('CIF: 123456787')).toContain('12345678Z');
+    expect(extractFields('NIF: 123456787').nif).toContain('12345678Z');
   });
   it('lee el número de factura en sus formas habituales', () => {
     expect(extractFields('FACTURA\nNº factura: A-2026/301').numero).toBe('A-2026/301');

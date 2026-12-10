@@ -25,6 +25,9 @@ describe('importes de factura', () => {
     ['columna de etiquetas y columna de cifras', 'Base imponible\nIVA 21%\nTotal\n100,00 €\n21,00 €\n121,00 €', { base: 100, iva: 21, total: 121 }],
     ['solo el total', 'Gracias por su compra\nTOTAL 45,90 EUR', { total: 45.9 }],
     ['total neto a pagar', 'Base imponible 1.000,00\nIVA 210,00\nIRPF -150,00\nTotal neto a pagar 1.060,00', { base: 1000, iva: 210, irpf: 150, total: 1060 }],
+    ['cifras enteras sin euro', 'BASE IMPONIBLE 1000\nIVA 21% 210\nTOTAL 1210', { base: 1000, iva: 210, total: 1210 }],
+    ['sin euro, con decimales y sin etiqueta de IVA en cifra', 'Subtotal: 49,59\nI.V.A.: 10,41\nTotal: 60,00', { base: 49.59, iva: 10.41, total: 60 }],
+    ['IVA sin porcentaje marcado', 'Base imponible 100,00\nIVA 21 21,00\nTotal 121,00', { base: 100, iva: 21, total: 121 }],
     ['sin cifras de factura', 'Contrato de arrendamiento firmado el 03/11/2026 entre las partes.', {}],
   ];
   for (const [name, text, expected] of cases) {

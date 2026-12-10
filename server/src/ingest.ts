@@ -5,7 +5,7 @@ import { audit } from './audit.js';
 import type { Storage } from './storage.js';
 import type { AiClassifier } from './classify/ai.js';
 import type { OcrEngine } from './ocr.js';
-import { extractFields, issuerName, normalizeNif } from './classify/fields.js';
+import { extractFields, guessIssuer, normalizeNif } from './classify/fields.js';
 import { maskPII } from './classify/mask.js';
 import { classifyByRules, type CabinetRule } from './classify/rules.js';
 import { extractText, sniffMime } from './extract.js';
@@ -48,7 +48,7 @@ export async function ingestFile(deps: IngestDeps, input: IngestInput): Promise<
   const text = await extractText(input.data, mime, input.filename, { ocr: deps.ocr });
   const fields = extractFields(text);
 
-  const org = (await db.query('SELECT ai_mode, ai_threshold, tax_id FROM orgs WHERE id = $1', [input.orgId])).rows[0];
+  const org = (await db.query('SELECT name, ai_mode, ai_threshold, tax_id FROM orgs WHERE id = $1', [input.orgId])).rows[0];
   const cabinets: (CabinetRule & { retention_years: number | null })[] = (await db.query(
     'SELECT id, slug, name, keywords, ai_excluded, retention_years, parent_id FROM cabinets WHERE org_id = $1 ORDER BY position', [input.orgId])).rows;
   const matters = (await db.query(
@@ -58,7 +58,7 @@ export async function ingestFile(deps: IngestDeps, input: IngestInput): Promise<
 
   const ownNif = normalizeNif(org.tax_id ?? '');
   const issuerNifs = (fields.nif ?? []).filter(n => n !== ownNif);
-  if (!fields.emisor && issuerNifs[0]) { const name = issuerName(text, issuerNifs[0]); if (name) fields.emisor = name; }
+  if (!fields.emisor) { const name = guessIssuer(text, { nif: issuerNifs[0], ownName: org.name }); if (name) fields.emisor = name; }
   const rules = classifyByRules({ text, filename: input.filename, fields: { ...fields, nif: issuerNifs }, cabinets, matters, learned });
   let cabinetId = rules.cabinetId;
   let confidence = rules.confidence;

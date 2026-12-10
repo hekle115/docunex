@@ -2,7 +2,7 @@
   "name": "@docuord/desktop",
   "private": true,
   "type": "module",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "DocuOrd, edición personal para Windows",
   "scripts": {
     "icon": "node scripts/icon.mjs",

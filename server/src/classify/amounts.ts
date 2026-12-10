@@ -95,6 +95,12 @@ function collect(text: string): Map<Kind, number[]> {
     if (!labels.length) continue;
     const money = nums.filter(n => n.money || n.pct);
 
+    // Una sola etiqueta y una cifra entera sin «€» ni decimales («TOTAL 150»). No se toman años.
+    if (!money.length && labels.length === 1 && labels[0].kind !== 'pct' && labels[0].kind !== 'other') {
+      const n = nums.find(x => x.at >= labels[0].end && !(Number.isInteger(x.value) && x.value >= 1900 && x.value <= 2100));
+      if (n) { add(labels[0].kind, n.value); continue; }
+    }
+
     if (money.length) {
       // En la misma línea: a cada etiqueta, la primera cifra que va detrás de ella y antes de la siguiente etiqueta.
       // Si las cifras van todas al final («Base imponible IVA 21% Total  100,00 21,00 121,00»), se reparten en orden.
