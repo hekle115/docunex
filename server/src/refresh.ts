@@ -29,8 +29,7 @@ export async function refreshFields(db: Db, batch = 200): Promise<number> {
       if (now.nif?.length && JSON.stringify(now.nif) !== JSON.stringify(fields.nif)) fields.nif = [...new Set([...(fields.nif ?? []), ...now.nif])];
       if (!fields.emisor) {
         const own = normalizeNif(d.tax_id ?? '');
-        const nif = (now.nif ?? []).find(n => n !== own);
-        const name = guessIssuer(d.text ?? '', { nif, ownName: d.org_name });
+        const name = guessIssuer(d.text ?? '', { nifs: (now.nif ?? []).filter(n => n !== own), ownName: d.org_name });
         if (name) fields.emisor = name;
       }
       await db.query('UPDATE documents SET fields = $2, fields_version = $3 WHERE id = $1', [d.id, fields, FIELDS_VERSION]);

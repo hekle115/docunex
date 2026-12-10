@@ -58,7 +58,7 @@ export async function ingestFile(deps: IngestDeps, input: IngestInput): Promise<
 
   const ownNif = normalizeNif(org.tax_id ?? '');
   const issuerNifs = (fields.nif ?? []).filter(n => n !== ownNif);
-  if (!fields.emisor) { const name = guessIssuer(text, { nif: issuerNifs[0], ownName: org.name }); if (name) fields.emisor = name; }
+  if (!fields.emisor) { const name = guessIssuer(text, { nifs: issuerNifs, ownName: org.name }); if (name) fields.emisor = name; }
   const rules = classifyByRules({ text, filename: input.filename, fields: { ...fields, nif: issuerNifs }, cabinets, matters, learned });
   let cabinetId = rules.cabinetId;
   let confidence = rules.confidence;

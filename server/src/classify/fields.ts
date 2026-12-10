@@ -12,6 +12,9 @@ export interface Fields {
   emisor?: string;
 }
 
+const CLIENT_MARK = /\b(?:cliente|destinatario|facturar\s+a|datos\s+del\s+cliente|enviar\s+a|direcci[oó]n\s+de\s+env[ií]o|comprador)\b/i;
+// Líneas de dirección o contacto (con cifras: calle y número, código postal, teléfono…).
+const ADDRESS = /\d|^(?:c\/|calle|avda|avenida|plaza|pza|paseo|ctra|carretera|pol\.|pol[ií]gono|apartado|tel|tfno|email|www\.)/i;
 const NIF_RE = /\b(?:[ABCDEFGHJNPQRSUVW]-?\d{7}-?[0-9A-J]|\d{8}-?[A-Z]|[XYZ]-?\d{7}-?[A-Z])\b/g;
 
 export function normalizeNif(s: string): string {
@@ -81,16 +84,16 @@ export function issuerName(text: string, nif: string): string | undefined {
       if (/^(?:cliente|destinatario|facturar a)\b/i.test(name)) continue;
       if ((name.match(/\p{L}/gu) ?? []).length >= 3 && name.length <= 80) return name;
     }
-    // Solo el NIF en su línea («CIF: B12345678»): el nombre suele ir justo encima, en la cabecera.
+    // Solo el NIF en su línea («CIF: B12345678»): el nombre suele ir encima, a veces con la dirección en medio.
     if (clean(line.slice(0, m.index) + line.slice(m.index + m[0].length)).length === 0) {
       const lines = text.split(/\r?\n/);
       const idx = lines.indexOf(line);
-      for (let k = idx - 1; k >= Math.max(0, idx - 2); k--) {
+      for (let k = idx - 1; k >= Math.max(0, idx - 3); k--) {
         const prev = lines[k].trim();
-        if (!prev) continue;
+        if (!prev || ADDRESS.test(prev)) continue;
         const letters = (prev.match(/\p{L}/gu) ?? []).length;
-        if (letters < 3 || prev.length > 80 || /\d{3}/.test(prev)) break;
-        if (/^(?:cliente|destinatario|facturar a|factura|fecha|datos)\b/i.test(prev) || /:/.test(prev)) break;
+        if (letters < 3 || prev.length > 80) break;
+        if (CLIENT_MARK.test(prev) || /^(?:factura|fecha|datos)\b/i.test(prev) || /:/.test(prev)) break;
         return prev;
       }
     }
@@ -133,7 +136,6 @@ export function repairedNifs(text: string): string[] {
 
 // Formas jurídicas habituales al final del nombre de una empresa.
 const LEGAL_FORM = /\b(?:S\.?\s?L\.?\s?(?:U|L|P|N\.?\s?E)?\.?|S\.?\s?A\.?\s?U?\.?|S\.?\s?C\.?\s?P\.?|S\.?\s?C\.?|C\.?\s?B\.?|S\.?\s?Coop\.?(?:\s?And\.?)?|Sociedad\s+(?:Limitada|An[oó]nima)(?:\s+Unipersonal)?|Cooperativa)\s*$/i;
-const CLIENT_MARK = /\b(?:cliente|destinatario|facturar\s+a|datos\s+del\s+cliente|enviar\s+a|direcci[oó]n\s+de\s+env[ií]o|comprador)\b/i;
 const unacc = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 /**
@@ -142,7 +144,7 @@ const unacc = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerC
  *  2. el nombre junto a su NIF (o justo encima);
  *  3. la primera línea con forma de empresa («… SL», «… S.A.») que no sea del cliente ni la propia.
  */
-export function guessIssuer(text: string, opts: { nif?: string; ownName?: string } = {}): string | undefined {
+export function guessIssuer(text: string, opts: { nif?: string; nifs?: string[]; ownName?: string } = {}): string | undefined {
   const own = opts.ownName ? unacc(opts.ownName).replace(/[^a-z0-9]/g, '') : '';
   const isOwn = (name: string) => !!own && own.length >= 4 && unacc(name).replace(/[^a-z0-9]/g, '').includes(own);
   const tidy = (s: string) => s.replace(/\s+/g, ' ').replace(/^[\s,;:|·–-]+|[\s,;:|·–-]+$/gu, '').trim();
@@ -152,11 +154,16 @@ export function guessIssuer(text: string, opts: { nif?: string; ownName?: string
     const name = tidy(label[1].replace(NIF_RE, '').replace(/\b(?:C\.?I\.?F|N\.?I\.?F)\b\.?\s*:?/gi, ''));
     if (name && !isOwn(name)) return name;
   }
-  if (opts.nif) {
-    const name = issuerName(text, opts.nif);
+  const lines = text.split(/\r?\n/);
+  // NIF del emisor: los que no están en el bloque del cliente.
+  const clientLines = new Set<number>();
+  lines.forEach((l, i) => { if (CLIENT_MARK.test(l)) for (let k = i; k <= i + 3; k++) clientLines.add(k); });
+  const inClient = (nif: string) => lines.some((l, i) => clientLines.has(i) && normalizeNif(l).includes(nif));
+  for (const nif of [...(opts.nifs ?? []), ...(opts.nif ? [opts.nif] : [])]) {
+    if (inClient(nif)) continue;
+    const name = issuerName(text, nif);
     if (name && !isOwn(name)) return name;
   }
-  const lines = text.split(/\r?\n/);
   let clientUntil = -1;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
