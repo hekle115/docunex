@@ -1,5 +1,7 @@
 -- Legajo: esquema inicial. Cada tabla de datos lleva org_id: todo se filtra por organización.
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
+-- Quita tildes para que «papeleria» encuentre «Papelería» (sin extensiones, vale también en PGlite).
+CREATE FUNCTION legajo_unaccent(t text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS
+$$ SELECT translate(lower(coalesce(t, '')), 'áàäâéèëêíìïîóòöôúùüûñç', 'aaaaeeeeiiiioooouuuunc') $$;
 
 CREATE TABLE orgs (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -85,8 +87,8 @@ CREATE TABLE documents (
   updated_at       timestamptz NOT NULL DEFAULT now(),
   deleted_at       timestamptz,
   tsv              tsvector GENERATED ALWAYS AS (
-                     setweight(to_tsvector('spanish', coalesce(title, '')), 'A') ||
-                     setweight(to_tsvector('spanish', coalesce(text, '')), 'B')
+                     setweight(to_tsvector('spanish', legajo_unaccent(title)), 'A') ||
+                     setweight(to_tsvector('spanish', legajo_unaccent(text)), 'B')
                    ) STORED
 );
 CREATE INDEX documents_org_idx ON documents (org_id, cabinet_id, created_at DESC) WHERE deleted_at IS NULL;

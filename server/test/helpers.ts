@@ -7,6 +7,7 @@ import { buildApp } from '../src/app.js';
 import { createPool, type Db } from '../src/db.js';
 import { runMigrations } from '../src/migrate.js';
 import { EncryptedDiskStorage } from '../src/storage.js';
+import { createPglite } from '../src/pglite.js';
 import type { AiAnswer, AiClassifier } from '../src/classify/ai.js';
 
 export const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://legajo:legajo@localhost:5432/legajo_test';
@@ -22,8 +23,9 @@ export class FakeAi implements AiClassifier {
 }
 
 export async function setup(): Promise<{ app: FastifyInstance; db: Db; ai: FakeAi }> {
-  const db = createPool(TEST_DB);
-  await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  // LEGAJO_TEST_DB=pglite prueba con la base de datos integrada de la edición de escritorio.
+  const db = process.env.LEGAJO_TEST_DB === 'pglite' ? await createPglite() : createPool(TEST_DB);
+  if (process.env.LEGAJO_TEST_DB !== 'pglite') await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await runMigrations(db);
   const ai = new FakeAi();
   const app = await buildApp({

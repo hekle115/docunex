@@ -7,11 +7,12 @@
     "start": "node dist/main.js",
     "build": "tsc -p tsconfig.json",
     "migrate": "tsx src/migrate.ts",
-    "test": "vitest run",
+    "test": "vitest run && LEGAJO_TEST_DB=pglite vitest run test/api.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.19.0",
+    "@electric-sql/pglite": "^0.6.3",
     "@fastify/cookie": "^11.1.5",
     "@fastify/multipart": "^10.1.9",
     "@fastify/static": "^11.0.0",

@@ -17,6 +17,40 @@ const VISIBLE = `d.org_id = $1 AND d.deleted_at IS NULL AND (
 const vis = (u: SessionUser) => [u.orgId, u.role === 'admin', u.id];
 
 const Id = z.object({ id: z.string().uuid() });
+
+const ACC = 'áàäâéèëêíìïîóòöôúùüûñç', PLAIN = 'aaaaeeeeiiiioooouuuunc';
+/** Igual que legajo_unaccent en SQL, carácter a carácter, para que las posiciones coincidan con el original. */
+export function unaccent(s: string): string {
+  let out = '';
+  for (let k = 0; k < s.length; k++) {
+    const low = s[k].toLowerCase();
+    const ch = low.length === 1 ? low : s[k];
+    const i = ACC.indexOf(ch);
+    out += i >= 0 ? PLAIN[i] : ch;
+  }
+  return out;
+}
+
+/** Fragmento del texto original alrededor de la primera coincidencia, con las palabras buscadas entre «». */
+export function makeSnippet(text: string, query: string): string | null {
+  const flat = text.replace(/\s+/g, ' ');
+  const norm = unaccent(flat);
+  const stems = unaccent(query).split(/[^a-z0-9ñ]+/).filter(w => w.length >= 3).map(w => w.slice(0, Math.max(3, w.length - 2)));
+  if (!stems.length) return null;
+  const re = new RegExp(`(?<![a-z0-9])(${stems.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})[a-z0-9]*`, 'g');
+  const first = re.exec(norm);
+  if (!first) return null;
+  const start = Math.max(0, flat.lastIndexOf(' ', Math.max(0, first.index - 60)) + 1);
+  const end = Math.min(flat.length, first.index + 120);
+  re.lastIndex = start;
+  let out = '', pos = start, m: RegExpExecArray | null;
+  while ((m = re.exec(norm)) && m.index < end) {
+    out += flat.slice(pos, m.index) + '«' + flat.slice(m.index, m.index + m[0].length) + '»';
+    pos = m.index + m[0].length;
+  }
+  out += flat.slice(pos, end);
+  return (start > 0 ? '…' : '') + out.trim() + (end < flat.length ? '…' : '');
+}
 const ListQuery = z.object({
   cabinet: z.union([z.literal('inbox'), z.string().uuid()]).optional(),
   matter: z.string().uuid().optional(),
@@ -76,9 +110,10 @@ export const documentRoutes = (deps: AppDeps): FastifyPluginAsync => async (app)
     if (q.q) {
       params.push(q.q);
       const p = `$${params.length}`;
-      snippet = `ts_headline('spanish', left(d.text, 20000), websearch_to_tsquery('spanish', ${p}), 'MaxWords=18, MinWords=8, StartSel=«, StopSel=»')`;
-      where.push(`(d.tsv @@ websearch_to_tsquery('spanish', ${p}) OR d.title ILIKE '%' || ${p} || '%')`);
-      rank = `ts_rank(d.tsv, websearch_to_tsquery('spanish', ${p}))`;
+      const tsq = `websearch_to_tsquery('spanish', legajo_unaccent(${p}))`;
+      snippet = 'left(d.text, 20000)';
+      where.push(`(d.tsv @@ ${tsq} OR legajo_unaccent(d.title) LIKE '%' || legajo_unaccent(${p}) || '%')`);
+      rank = `ts_rank(d.tsv, ${tsq})`;
     }
     const cond = where.join(' AND ');
     const total = (await db.query(`SELECT count(*)::int AS n FROM documents d WHERE ${cond}`, params)).rows[0].n;
@@ -89,7 +124,8 @@ export const documentRoutes = (deps: AppDeps): FastifyPluginAsync => async (app)
               v.filename, v.mime, v.size_bytes, ${snippet} AS snippet
        FROM documents d JOIN document_versions v ON v.document_id = d.id AND v.version = d.current_version
        WHERE ${cond} ORDER BY ${rank} DESC NULLS LAST, d.created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
-    return { total, documents: r.rows };
+    const docs = r.rows.map(row => ({ ...row, snippet: q.q && row.snippet ? makeSnippet(row.snippet, q.q) : null }));
+    return { total, documents: docs };
   });
 
   app.post('/documents', async (req, reply) => {

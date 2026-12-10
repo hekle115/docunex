@@ -63,3 +63,13 @@ describe('reglas', () => {
     expect(r.sensitive).toBe(true);
   });
 });
+
+import { makeSnippet } from '../src/routes/documents.js';
+describe('fragmentos de búsqueda', () => {
+  it('encuentra sin tildes y conserva el texto original', () => {
+    expect(makeSnippet('Factura de Papelería Centro SL por material', 'papeleria')).toBe('Factura de «Papelería» Centro SL por material');
+  });
+  it('marca varias palabras', () => {
+    expect(makeSnippet('Contrato de arrendamiento del local', 'arrendamientos local')).toContain('«arrendamiento» del «local»');
+  });
+});
