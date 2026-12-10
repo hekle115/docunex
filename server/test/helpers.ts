@@ -11,7 +11,7 @@ import { createPglite } from '../src/pglite.js';
 import type { AiAnswer, AiClassifier } from '../src/classify/ai.js';
 import type { OcrEngine } from '../src/ocr.js';
 
-export const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://legajo:legajo@localhost:5432/legajo_test';
+export const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://docuord:docuord@localhost:5432/docuord_test';
 
 export class FakeAi implements AiClassifier {
   model = 'modelo-de-prueba';
@@ -24,14 +24,14 @@ export class FakeAi implements AiClassifier {
 }
 
 export async function setup(opts: { ocr?: OcrEngine } = {}): Promise<{ app: FastifyInstance; db: Db; ai: FakeAi }> {
-  // LEGAJO_TEST_DB=pglite prueba con la base de datos integrada de la edición de escritorio.
-  const db = process.env.LEGAJO_TEST_DB === 'pglite' ? await createPglite() : createPool(TEST_DB);
-  if (process.env.LEGAJO_TEST_DB !== 'pglite') await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  // DOCUORD_TEST_DB=pglite prueba con la base de datos integrada de la edición de escritorio.
+  const db = process.env.DOCUORD_TEST_DB === 'pglite' ? await createPglite() : createPool(TEST_DB);
+  if (process.env.DOCUORD_TEST_DB !== 'pglite') await db.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await runMigrations(db);
   const ai = new FakeAi();
   const app = await buildApp({
     db, ai, ocr: opts.ocr ?? null,
-    storage: new EncryptedDiskStorage(mkdtempSync(path.join(tmpdir(), 'legajo-')), randomBytes(32)),
+    storage: new EncryptedDiskStorage(mkdtempSync(path.join(tmpdir(), 'docuord-')), randomBytes(32)),
     cookieSecure: false, sessionDays: 1, maxUploadBytes: 5 * 1024 * 1024, aiMaxChars: 6000, signupOpen: true,
   });
   return { app, db, ai };
@@ -44,7 +44,7 @@ export class Client {
   async req(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, body?: unknown) {
     const res = await this.app.inject({
       method, url,
-      headers: { 'x-legajo': '1', cookie: this.cookie, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+      headers: { 'x-docuord': '1', cookie: this.cookie, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
       payload: body === undefined ? undefined : JSON.stringify(body),
     });
     const set = res.headers['set-cookie'];
@@ -54,7 +54,7 @@ export class Client {
   async upload(url: string, files: Array<{ name: string; content: string | Buffer; type?: string }>) {
     const form = new FormData();
     for (const f of files) form.append('file', new Blob([f.content], { type: f.type ?? 'text/plain' }), f.name);
-    const res = await this.app.inject({ method: 'POST', url, headers: { 'x-legajo': '1', cookie: this.cookie }, payload: form });
+    const res = await this.app.inject({ method: 'POST', url, headers: { 'x-docuord': '1', cookie: this.cookie }, payload: form });
     return { status: res.statusCode, body: res.json() };
   }
 }

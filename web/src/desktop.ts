@@ -12,5 +12,5 @@ export interface ShareInfo {
   computer: string; ips: string[]; share: string; user: string;
   password: string | null; folder: string | null; at: string | null; warnings: string[];
 }
-declare global { interface Window { legajo?: DesktopBridge } }
-export const desktop = (): DesktopBridge | undefined => window.legajo;
+declare global { interface Window { docuord?: DesktopBridge } }
+export const desktop = (): DesktopBridge | undefined => window.docuord;

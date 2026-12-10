@@ -245,12 +245,12 @@ function buildMenus(): void {
 
 function registerIpc(): void {
   const fromUs = (e: Electron.IpcMainInvokeEvent) => e.senderFrame?.url.startsWith(url) ?? false;
-  ipcMain.handle('legajo:pickFolder', async (e, current?: string) => {
+  ipcMain.handle('docuord:pickFolder', async (e, current?: string) => {
     if (!fromUs(e)) return null;
     const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'], defaultPath: typeof current === 'string' ? current : undefined });
     return r.filePaths[0] ?? null;
   });
-  ipcMain.handle('legajo:openPath', async (e, p: string) => {
+  ipcMain.handle('docuord:openPath', async (e, p: string) => {
     if (!fromUs(e) || typeof p !== 'string') return;
     mkdirSync(p, { recursive: true });
     await shell.openPath(p);
@@ -276,8 +276,8 @@ function registerIpc(): void {
       folder: st?.folder ?? null, at: st?.at ?? null, warnings: st?.warnings ?? [],
     };
   };
-  ipcMain.handle('legajo:getShare', async e => (fromUs(e) ? shareInfo() : null));
-  ipcMain.handle('legajo:setShare', async (e, action: unknown) => {
+  ipcMain.handle('docuord:getShare', async e => (fromUs(e) ? shareInfo() : null));
+  ipcMain.handle('docuord:setShare', async (e, action: unknown) => {
     if (!fromUs(e) || !personal || process.platform !== 'win32') return { error: 'No disponible' };
     if (action !== 'on' && action !== 'off' && action !== 'rotate') return { error: 'Acción no válida' };
     if (!(await signedIn())) return { error: 'Abre DocuOrd primero' };
@@ -296,8 +296,8 @@ function registerIpc(): void {
       : { enabled: true, folder, password, at: new Date().toISOString(), warnings: r.warnings, ...names });
     return { info: await shareInfo() };
   });
-  ipcMain.handle('legajo:getAutoStart', e => fromUs(e) && app.getLoginItemSettings().openAtLogin);
-  ipcMain.handle('legajo:setAutoStart', (e, on: boolean) => {
+  ipcMain.handle('docuord:getAutoStart', e => fromUs(e) && app.getLoginItemSettings().openAtLogin);
+  ipcMain.handle('docuord:setAutoStart', (e, on: boolean) => {
     if (fromUs(e)) app.setLoginItemSettings({ openAtLogin: !!on, args: ['--oculto'] });
   });
 }

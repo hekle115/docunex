@@ -14,7 +14,7 @@ export async function extractText(data: Buffer, mime: string, filename: string, 
     if (mime.startsWith('text/') || /\.(txt|csv|md|eml)$/.test(lower)) return clean(data.toString('utf8'));
     if ((mime === 'image/jpeg' || mime === 'image/png') && opts.ocr) return clean(await opts.ocr.image(data));
   } catch (e) {
-    if (process.env.LEGAJO_DEBUG) console.error('[extract]', e);
+    if (process.env.DOCUORD_DEBUG) console.error('[extract]', e);
     return '';
   }
   return '';

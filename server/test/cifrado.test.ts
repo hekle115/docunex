@@ -36,7 +36,7 @@ describe('cifrado (piezas)', () => {
   });
 
   it('cifra los archivos que había antes de activar el cifrado', async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'legajo-seal-'));
+    const dir = mkdtempSync(path.join(tmpdir(), 'docuord-seal-'));
     const org = '11111111-1111-1111-1111-111111111111', name = '22222222-2222-2222-2222-222222222222';
     mkdirSync(path.join(dir, org));
     writeFileSync(path.join(dir, org, name), 'texto plano');
@@ -49,7 +49,7 @@ describe('cifrado (piezas)', () => {
   });
 });
 
-const root = mkdtempSync(path.join(tmpdir(), 'legajo-cifrado-'));
+const root = mkdtempSync(path.join(tmpdir(), 'docuord-cifrado-'));
 const dataDir = path.join(root, 'datos'), filesDir = path.join(root, 'archivos');
 const hotDir = path.join(root, 'Entrada'), backupDir = path.join(root, 'Copias');
 const vault = newVault(recoveryCode());
@@ -90,7 +90,7 @@ describe('edición personal cifrada', () => {
       expect(b.subarray(0, 4).toString()).toBe('DNX1');
       expect(b.includes(Buffer.from('Pablo'))).toBe(false);
     }
-    const dl = await app.inject({ method: 'GET', url: `/api/documents/${id}/file`, headers: { 'x-legajo': '1', cookie: c.cookie } });
+    const dl = await app.inject({ method: 'GET', url: `/api/documents/${id}/file`, headers: { 'x-docuord': '1', cookie: c.cookie } });
     expect(dl.statusCode).toBe(200);
     expect(dl.body).toContain('Pablo Ruiz');
   });

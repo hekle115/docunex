@@ -1,5 +1,5 @@
 {
-  "name": "legajo-saas",
+  "name": "docuord-saas",
   "private": true,
   "workspaces": [
     "server",

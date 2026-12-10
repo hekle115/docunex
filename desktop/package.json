@@ -1,9 +1,9 @@
 {
-  "name": "@legajo/desktop",
+  "name": "@docuord/desktop",
   "private": true,
   "type": "module",
-  "version": "0.1.7",
-  "description": "Legajo, edición personal para Windows",
+  "version": "0.1.8",
+  "description": "DocuOrd, edición personal para Windows",
   "scripts": {
     "icon": "node scripts/icon.mjs",
     "bundle": "node scripts/build.mjs --bundle-only",

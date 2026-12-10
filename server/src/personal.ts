@@ -348,7 +348,7 @@ export const personalRoutes = (db: Db, p: Personal, cookie: { secure: boolean; d
     const b = Setup.parse(req.body);
     // Sin contraseña de uso: se genera una aleatoria que nadie conoce.
     const hash = await hashPassword(randomBytes(24).toString('base64url'));
-    const userId = await tx(db, c => createOrg(c, { orgName: b.orgName, sector: b.sector, name: b.name, email: 'local@legajo.local', passwordHash: hash, ip: req.ip }));
+    const userId = await tx(db, c => createOrg(c, { orgName: b.orgName, sector: b.sector, name: b.name, email: 'local@docuord.local', passwordHash: hash, ip: req.ip }));
     setSessionCookie(reply, await createSession(db, userId, cookie.days), cookie.secure, cookie.days);
     await p.start();
     return reply.code(201).send({ ok: true });

@@ -1,5 +1,5 @@
 {
-  "name": "@legajo/web",
+  "name": "@docuord/web",
   "private": true,
   "type": "module",
   "scripts": {

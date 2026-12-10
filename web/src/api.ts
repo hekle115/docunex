@@ -17,13 +17,13 @@ export const api = {
   send: <T>(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, body?: unknown) =>
     fetch(url, {
       method, credentials: 'same-origin',
-      headers: { 'X-Legajo': '1', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { 'X-DocuOrd': '1', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     }).then(r => handle<T>(r)),
   upload: <T>(url: string, files: File[]) => {
     const form = new FormData();
     files.forEach(f => form.append('file', f, f.name));
-    return fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'X-Legajo': '1' }, body: form }).then(r => handle<T>(r));
+    return fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'X-DocuOrd': '1' }, body: form }).then(r => handle<T>(r));
   },
 };
 

@@ -21,7 +21,7 @@ declare module 'fastify' {
   }
 }
 
-export const COOKIE = 'legajo_sid';
+export const COOKIE = 'docuord_sid';
 
 export async function hashPassword(pw: string): Promise<string> {
   const salt = randomBytes(16);

@@ -35,8 +35,8 @@ Requisitos: Node.js 22 y PostgreSQL 16.
 
 ```bash
 npm install
-createdb legajo                     # o usa la DATABASE_URL de .env.example
-cp .env.example .env                # y rellena LEGAJO_STORAGE_KEY
+createdb docuord                     # o usa la DATABASE_URL de .env.example
+cp .env.example .env                # y rellena DOCUORD_STORAGE_KEY
 npm run migrate
 npm run dev:server                  # API en http://localhost:3000
 npm run dev:web                     # web en http://localhost:5173
@@ -49,7 +49,7 @@ Para activar Claude, pon `ANTHROPIC_API_KEY` en `.env` y elige «Mixta» en Ajus
 ## Pruebas
 
 ```bash
-createdb legajo_test
+createdb docuord_test
 npm test
 ```
 
@@ -74,7 +74,7 @@ npm run build
 NODE_ENV=production node server/dist/main.js
 ```
 
-El servidor sirve la web ya compilada (`web/dist`). En producción `LEGAJO_STORAGE_KEY` es obligatoria y la cookie de sesión solo viaja por HTTPS.
+El servidor sirve la web ya compilada (`web/dist`). En producción `DOCUORD_STORAGE_KEY` es obligatoria y la cookie de sesión solo viaja por HTTPS.
 
 ## Estructura
 

@@ -27,7 +27,7 @@ await build({
   outfile: path.join(stage, 'dist', 'main.mjs'),
   bundle: true, platform: 'node', format: 'esm', target: 'node22', sourcemap: 'linked',
   external: ['electron', 'pg-native', ...EXTERNAL],
-  banner: { js: "import { createRequire as __legajoRequire } from 'node:module'; globalThis.require ??= __legajoRequire(import.meta.url);" },
+  banner: { js: "import { createRequire as __docuordRequire } from 'node:module'; globalThis.require ??= __docuordRequire(import.meta.url);" },
   logLevel: 'warning',
 });
 await build({

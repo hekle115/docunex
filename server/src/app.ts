@@ -36,13 +36,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(cookie);
   await app.register(multipart, { limits: { fileSize: deps.maxUploadBytes, files: 20 } });
 
-  // Protección CSRF: toda petición que cambia datos debe llevar la cabecera X-Legajo,
+  // Protección CSRF: toda petición que cambia datos debe llevar la cabecera X-DocuOrd,
   // que un formulario de otro sitio no puede enviar.
   app.addHook('onRequest', async (req) => {
     // En el escritorio solo se aceptan peticiones dirigidas a este equipo (evita el «DNS rebinding»).
     if (deps.personal && !/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host ?? '')) throw new HttpError(403, 'Acceso no permitido');
-    if (req.url.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers['x-legajo'] !== '1') {
-      throw new HttpError(403, 'Falta la cabecera X-Legajo');
+    if (req.url.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers['x-docuord'] !== '1') {
+      throw new HttpError(403, 'Falta la cabecera X-DocuOrd');
     }
     const token = req.cookies[COOKIE];
     if (token) req.user = await loadSession(deps.db, token);
@@ -62,7 +62,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (e.code === 'FST_REQ_FILE_TOO_LARGE') return reply.code(413).send({ error: 'Archivo demasiado grande' });
     if (e.statusCode && e.statusCode < 500) return reply.code(e.statusCode).send({ error: e.message });
     req.log.error(err);
-    if (process.env.LEGAJO_DEBUG) console.error(err);
+    if (process.env.DOCUORD_DEBUG) console.error(err);
     return reply.code(500).send({ error: 'Error interno' });
   });
 

@@ -12,7 +12,7 @@ import { Personal, personalSessionToken, restoreBackup } from '../src/personal.j
 import { Client } from './helpers.js';
 import { makeScannedPdf, TALLER } from './fixtures.js';
 
-const root = mkdtempSync(path.join(tmpdir(), 'legajo-personal-'));
+const root = mkdtempSync(path.join(tmpdir(), 'docuord-personal-'));
 const dataDir = path.join(root, 'datos'), filesDir = path.join(root, 'archivos');
 const hotDir = path.join(root, 'Entrada'), backupDir = path.join(root, 'Copias');
 let app: FastifyInstance, db: PgliteDb, personal: Personal, ocr: OcrEngine, c: Client;

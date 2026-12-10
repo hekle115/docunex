@@ -19,7 +19,7 @@ const vis = (u: SessionUser) => [u.orgId, u.role === 'admin', u.id];
 const Id = z.object({ id: z.string().uuid() });
 
 const ACC = 'áàäâéèëêíìïîóòöôúùüûñç', PLAIN = 'aaaaeeeeiiiioooouuuunc';
-/** Igual que legajo_unaccent en SQL, carácter a carácter, para que las posiciones coincidan con el original. */
+/** Igual que docuord_unaccent en SQL, carácter a carácter, para que las posiciones coincidan con el original. */
 export function unaccent(s: string): string {
   let out = '';
   for (let k = 0; k < s.length; k++) {
@@ -124,7 +124,7 @@ export const documentRoutes = (deps: AppDeps): FastifyPluginAsync => async (app)
       const name = q.issuer.replace(/[\\%_]/g, m => '\\' + m);
       params.push(name, nif);
       const [pn, pf] = [`$${params.length - 1}`, `$${params.length}`];
-      where.push(`(legajo_unaccent(coalesce(d.fields->>'emisor', '')) ILIKE '%' || legajo_unaccent(${pn}) || '%'
+      where.push(`(docuord_unaccent(coalesce(d.fields->>'emisor', '')) ILIKE '%' || docuord_unaccent(${pn}) || '%'
         OR coalesce(d.fields->'nif', '[]'::jsonb) @> jsonb_build_array(${pf}::text))`);
     }
     let rank = 'NULL::real';
@@ -132,9 +132,9 @@ export const documentRoutes = (deps: AppDeps): FastifyPluginAsync => async (app)
     if (q.q) {
       params.push(q.q);
       const p = `$${params.length}`;
-      const tsq = `websearch_to_tsquery('spanish', legajo_unaccent(${p}))`;
+      const tsq = `websearch_to_tsquery('spanish', docuord_unaccent(${p}))`;
       snippet = 'left(d.text, 20000)';
-      where.push(`(d.tsv @@ ${tsq} OR legajo_unaccent(d.title) LIKE '%' || legajo_unaccent(${p}) || '%')`);
+      where.push(`(d.tsv @@ ${tsq} OR docuord_unaccent(d.title) LIKE '%' || docuord_unaccent(${p}) || '%')`);
       rank = `ts_rank(d.tsv, ${tsq})`;
     }
     const cond = where.join(' AND ');

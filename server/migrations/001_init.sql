@@ -1,4 +1,4 @@
--- Legajo: esquema inicial. Cada tabla de datos lleva org_id: todo se filtra por organización.
+-- DocuOrd: esquema inicial. Cada tabla de datos lleva org_id: todo se filtra por organización.
 -- Quita tildes para que «papeleria» encuentre «Papelería» (sin extensiones, vale también en PGlite).
 CREATE FUNCTION legajo_unaccent(t text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS
 $$ SELECT translate(lower(coalesce(t, '')), 'áàäâéèëêíìïîóòöôúùüûñç', 'aaaaeeeeiiiioooouuuunc') $$;

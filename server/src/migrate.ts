@@ -31,7 +31,7 @@ export async function runMigrations(pool: Db, migrationsDir = dir): Promise<stri
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  const pool = createPool(process.env.DATABASE_URL ?? 'postgres://legajo:legajo@localhost:5432/legajo');
+  const pool = createPool(process.env.DATABASE_URL ?? 'postgres://docuord:docuord@localhost:5432/docuord');
   runMigrations(pool)
     .then(a => console.log(a.length ? `Aplicadas: ${a.join(', ')}` : 'Sin migraciones pendientes'))
     .finally(() => pool.end());
