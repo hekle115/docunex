@@ -79,7 +79,7 @@ export function Documents({ view, incoming, session, cabinets, matters, onChange
     try {
       const r = await api.send<{ moved: number }>('POST', '/api/documents/move', { ids, cabinetId });
       const dest = cabinetId ? `«${cabinets.find(c => c.id === cabinetId)?.path}»` : '«Por confirmar»';
-      setNotice(`${r.moved} documento${r.moved === 1 ? '' : 's'} movido${r.moved === 1 ? '' : 's'} a ${dest}. Docunex aprende de cada uno.`);
+      setNotice(`${r.moved} documento${r.moved === 1 ? '' : 's'} movido${r.moved === 1 ? '' : 's'} a ${dest}. DocuOrd aprende de cada uno.`);
       setChecked(new Set()); setMoveTo('');
       await load(); onChanged();
     } catch (e) { setNotice((e as Error).message); }
@@ -111,7 +111,7 @@ export function Documents({ view, incoming, session, cabinets, matters, onChange
           Filtros{active > 0 && ` (${active})`}
         </button>
         {canEdit && <>
-          <button className="primary" disabled={busy} title={into ? `Se guardan directamente en «${into.path}»` : 'Docunex los clasifica solo'}
+          <button className="primary" disabled={busy} title={into ? `Se guardan directamente en «${into.path}»` : 'DocuOrd los clasifica solo'}
             onClick={() => fileInput.current?.click()}>{busy ? 'Procesando…' : into ? 'Subir aquí' : 'Subir documentos'}</button>
           <input ref={fileInput} type="file" multiple hidden onChange={e => { upload([...(e.target.files ?? [])]); e.target.value = ''; }} />
         </>}
@@ -127,7 +127,7 @@ export function Documents({ view, incoming, session, cabinets, matters, onChange
           {active > 0 && <button type="button" className="link" onClick={() => setF(NO_FILTERS)}>Quitar filtros</button>}
         </div>
       </div>}
-      {view.cabinet === 'inbox' && <p className="hint">Documentos que el sistema no ha podido archivar con seguridad. Ábrelos, revisa la sugerencia y elige su archivador: Docunex aprende de cada corrección.</p>}
+      {view.cabinet === 'inbox' && <p className="hint">Documentos que el sistema no ha podido archivar con seguridad. Ábrelos, revisa la sugerencia y elige su archivador: DocuOrd aprende de cada corrección.</p>}
       {notice && <p className="notice">{notice}</p>}
       {canEdit && checked.size > 0 && <div className="bulk">
         <b>{checked.size} seleccionado{checked.size > 1 ? 's' : ''}</b>
@@ -153,7 +153,7 @@ export function Documents({ view, incoming, session, cabinets, matters, onChange
               <tr key={d.id} className={`${selected === d.id ? 'sel' : ''} ${checked.has(d.id) ? 'checked' : ''}`} onClick={() => setSelected(d.id)}
                 draggable={canEdit} onDragStart={e => {
                   const ids = checked.has(d.id) ? [...checked] : [d.id];
-                  e.dataTransfer.setData('application/x-docunex-ids', JSON.stringify(ids));
+                  e.dataTransfer.setData('application/x-docuord-ids', JSON.stringify(ids));
                   e.dataTransfer.effectAllowed = 'move';
                 }}>
                 {canEdit && <td className="check-col" onClick={e => e.stopPropagation()}>

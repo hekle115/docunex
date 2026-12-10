@@ -105,7 +105,7 @@ export class HotFolder {
     const shown = [...folders, name].join(path.sep);
     try {
       const res = await this.onFile(name, await readFile(full), folders);
-      // Ya está guardado en Docunex: el original se aparta en «Procesados» o se borra.
+      // Ya está guardado en DocuOrd: el original se aparta en «Procesados» o se borra.
       if (await (this.opts.keepOriginals?.() ?? true)) await moveTo(full, path.join(dir, 'Procesados', at.slice(0, 7)), name);
       else await rm(full, { force: true });
       this.status.processed++;

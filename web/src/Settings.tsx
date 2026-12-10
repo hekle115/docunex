@@ -61,7 +61,7 @@ function OrgTab({ session, onChanged }: { session: Session; onChanged: () => voi
       <label className="check"><input type="checkbox" checked={f.labels.show} onChange={e => setF({ ...f, labels: { ...f.labels, show: e.target.checked } })} /> Mostrar en el menú lateral: {f.labels.matters}</label>
       {o.edition !== 'personal' && <><label>Clasificación
         <select value={f.ai_mode} onChange={e => setF({ ...f, ai_mode: e.target.value as 'rules' | 'mixed' })}>
-          <option value="rules">Solo reglas y palabras clave (nada sale de Docunex)</option>
+          <option value="rules">Solo reglas y palabras clave (nada sale de DocuOrd)</option>
           <option value="mixed" disabled={!o.ai_available}>Mixta: reglas y, si dudan, Claude con datos personales ocultos{!o.ai_available && ' (no configurada)'}</option>
         </select>
       </label></>}
@@ -122,7 +122,7 @@ function CabinetsTab({ cabinets, personal, onChanged }: { cabinets: Folder[]; pe
   const excluded = edit?.id ? branch(cabinets, edit.id) : new Set<string>();
   return (
     <div>
-      <p className="muted small">Las subcarpetas heredan las palabras clave de su carpeta y ganan cuando además coinciden las suyas. Al abrir una carpeta ves también lo que hay en sus subcarpetas. Para llenar una carpeta nueva: selecciona documentos en la lista y usa «Mover a…», arrástralos a la carpeta del menú, o entra en ella y sube los archivos ahí. Cuando tenga unos cuantos, pulsa «Editar» y Docunex te propondrá palabras clave.</p>
+      <p className="muted small">Las subcarpetas heredan las palabras clave de su carpeta y ganan cuando además coinciden las suyas. Al abrir una carpeta ves también lo que hay en sus subcarpetas. Para llenar una carpeta nueva: selecciona documentos en la lista y usa «Mover a…», arrástralos a la carpeta del menú, o entra en ella y sube los archivos ahí. Cuando tenga unos cuantos, pulsa «Editar» y DocuOrd te propondrá palabras clave.</p>
       <table className="list">
         <thead><tr><th>Archivador</th><th>Conservar</th>{!personal && <th>IA</th>}<th>Palabras clave</th><th /></tr></thead>
         <tbody>{cabinets.map(c => (
@@ -151,7 +151,7 @@ function CabinetsTab({ cabinets, personal, onChanged }: { cabinets: Folder[]; pe
           <label>Años de conservación<input type="number" min={0} max={100} disabled={edit.retention_years === null} value={edit.retention_years ?? ''} onChange={e => setEdit({ ...edit, retention_years: Number(e.target.value) })} /></label>
           <label className="check"><input type="checkbox" checked={edit.retention_years === null} onChange={e => setEdit({ ...edit, retention_years: e.target.checked ? null : 6 })} /> Indefinido (para siempre)</label>
         </div>
-        {edit.retention_years === null && <p className="muted small">Sus documentos no aparecerán nunca en «Plazo de conservación cumplido». Docunex nunca borra nada por su cuenta, tenga el plazo que tenga.</p>}
+        {edit.retention_years === null && <p className="muted small">Sus documentos no aparecerán nunca en «Plazo de conservación cumplido». DocuOrd nunca borra nada por su cuenta, tenga el plazo que tenga.</p>}
         {!personal && <label className="check"><input type="checkbox" checked={edit.ai_excluded} onChange={e => setEdit({ ...edit, ai_excluded: e.target.checked })} /> Excluido de la IA: lo que parezca de este archivador nunca se envía a Claude</label>}
         <label>Palabras clave, separadas por comas<textarea rows={3} value={edit.keywords} onChange={e => setEdit({ ...edit, keywords: e.target.value })} /></label>
         {edit.id && <div>
@@ -174,7 +174,7 @@ function CabinetsTab({ cabinets, personal, onChanged }: { cabinets: Folder[]; pe
           </select>
         </label>}
         {del.folder.hasChildren && <p className="muted small">Sus subcarpetas no se borran: suben un nivel{del.folder.parent_id ? ` y quedan dentro de «${cabinets.find(c => c.id === del.folder.parent_id)?.path}»` : ' y pasan a ser carpetas principales'}.</p>}
-        <p className="muted small">Lo que Docunex ha aprendido para esta carpeta pasa a la de destino.</p>
+        <p className="muted small">Lo que DocuOrd ha aprendido para esta carpeta pasa a la de destino.</p>
         <div className="row"><button className="danger">Borrar{del.folder.count > 0 ? ' y mover' : ''}</button><button type="button" onClick={() => setDel(null)}>Cancelar</button></div>
       </form>}
     </div>
@@ -198,7 +198,7 @@ function MattersTab({ session, matters, personal, onChanged }: { session: Sessio
   };
   return (
     <div>
-      <p className="muted small">Si la referencia o el {L.client.toLowerCase()} aparecen en un documento, Docunex lo asigna automáticamente. Solo se pueden borrar los que no tienen documentos; los demás se cierran.</p>
+      <p className="muted small">Si la referencia o el {L.client.toLowerCase()} aparecen en un documento, DocuOrd lo asigna automáticamente. Solo se pueden borrar los que no tienen documentos; los demás se cierran.</p>
       <table className="list">
         <thead><tr><th>Referencia</th><th>{L.matter}</th><th>{L.client}</th>{!personal && <th>Acceso</th>}<th /></tr></thead>
         <tbody>{matters.map(m => (

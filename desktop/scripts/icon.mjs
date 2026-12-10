@@ -1,4 +1,4 @@
-// Genera el icono de Docunex (PNG e ICO) sin herramientas externas.
+// Genera el icono de DocuOrd (PNG e ICO) sin herramientas externas.
 import { createCanvas } from '@napi-rs/canvas';
 import { writeFileSync } from 'node:fs';
 

@@ -6,10 +6,19 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, networkInterfaces, tmpdir } from 'node:os';
 import path from 'node:path';
 
-export const SHARE_NAME = 'Docunex';
-export const SHARE_USER = 'docunex-escaner';
+export interface ShareNames { share: string; user: string }
+export const SHARE_NAMES: ShareNames = { share: 'DocuOrd', user: 'docuord-escaner' };
+/** Nombres de cuando el programa se llamaba Docunex: las copiadoras ya configuradas siguen usándolos. */
+export const LEGACY_SHARE_NAMES: ShareNames = { share: 'Docunex', user: 'docunex-escaner' };
 
-export interface ShareState { enabled: boolean; folder: string; password: string; at: string; warnings: string[] }
+export interface ShareState { enabled: boolean; folder: string; password: string; at: string; warnings: string[]; share?: string; user?: string }
+
+/** Con qué nombres está (o estará) compartida: los guardados; un estado antiguo sin nombres es de Docunex. */
+export function shareNames(st: ShareState | null): ShareNames {
+  if (!st) return SHARE_NAMES;
+  if (st.share && st.user) return { share: st.share, user: st.user };
+  return LEGACY_SHARE_NAMES;
+}
 export interface ShareInfo {
   supported: boolean;
   enabled: boolean;
@@ -52,14 +61,14 @@ export function computerName(): string {
 const psQuote = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
 /** Script que se ejecuta como administrador. Escribe el resultado en un JSON. */
-export function shareScript(action: 'on' | 'off', folder: string, password: string, resultFile: string): string {
+export function shareScript(action: 'on' | 'off', folder: string, password: string, resultFile: string, names: ShareNames = SHARE_NAMES): string {
   return `
 $ErrorActionPreference = 'Stop'
 $Folder = ${psQuote(folder)}
 $Password = ${psQuote(password)}
 $ResultFile = ${psQuote(resultFile)}
-$User = '${SHARE_USER}'
-$Share = '${SHARE_NAME}'
+$User = ${psQuote(names.user)}
+$Share = ${psQuote(names.share)}
 $Account = "$env:COMPUTERNAME\\$User"
 $result = [ordered]@{ ok = $false; error = $null; warnings = @() }
 try {
@@ -70,7 +79,7 @@ try {
       Set-LocalUser -Name $User -Password $pw -PasswordNeverExpires $true -AccountNeverExpires
       Enable-LocalUser -Name $User
     } else {
-      New-LocalUser -Name $User -Password $pw -PasswordNeverExpires -AccountNeverExpires -UserMayNotChangePassword -Description 'Docunex: escaneo desde la copiadora' | Out-Null
+      New-LocalUser -Name $User -Password $pw -PasswordNeverExpires -AccountNeverExpires -UserMayNotChangePassword -Description 'DocuOrd: escaneo desde la copiadora' | Out-Null
     }
     # Que no aparezca en la pantalla de inicio de Windows.
     $hide = 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\SpecialAccounts\\UserList'
@@ -86,7 +95,7 @@ try {
     if ($existing) {
       Grant-SmbShareAccess -Name $Share -AccountName $Account -AccessRight Change -Force | Out-Null
     } else {
-      New-SmbShare -Name $Share -Path $Folder -ChangeAccess $Account -Description 'Docunex: carpeta caliente para escanear' | Out-Null
+      New-SmbShare -Name $Share -Path $Folder -ChangeAccess $Account -Description 'DocuOrd: carpeta caliente para escanear' | Out-Null
     }
     & icacls.exe $Folder /grant "\${Account}:(OI)(CI)M" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "icacls no pudo dar permisos sobre la carpeta (código $LASTEXITCODE)" }
@@ -120,12 +129,12 @@ function run(file: string, args: string[]): Promise<number> {
 }
 
 /** Ejecuta el script con el aviso de administrador. Devuelve null si el usuario dijo que no. */
-export async function runElevated(action: 'on' | 'off', folder: string, password: string): Promise<{ ok: boolean; error: string | null; warnings: string[] } | null> {
-  const id = `docunex-compartir-${process.pid}-${Date.now()}`;
+export async function runElevated(action: 'on' | 'off', folder: string, password: string, names: ShareNames = SHARE_NAMES): Promise<{ ok: boolean; error: string | null; warnings: string[] } | null> {
+  const id = `docuord-compartir-${process.pid}-${Date.now()}`;
   const script = path.join(tmpdir(), `${id}.ps1`);
   const resultFile = path.join(tmpdir(), `${id}.json`);
   // Con BOM, para que Windows PowerShell lea bien las rutas con acentos.
-  writeFileSync(script, '﻿' + shareScript(action, folder, password, resultFile), 'utf8');
+  writeFileSync(script, '﻿' + shareScript(action, folder, password, resultFile, names), 'utf8');
   try {
     const outer = `Start-Process -FilePath powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList ${psQuote(`-NoProfile -ExecutionPolicy Bypass -File "${script}"`)}`;
     const encoded = Buffer.from(outer, 'utf16le').toString('base64');
@@ -141,9 +150,9 @@ export async function runElevated(action: 'on' | 'off', folder: string, password
 }
 
 /** ¿Existe ahora la carpeta compartida? `net share` no necesita permisos de administrador. */
-export async function shareExists(): Promise<boolean> {
+export async function shareExists(name: string = SHARE_NAMES.share): Promise<boolean> {
   if (process.platform !== 'win32') return false;
-  return (await run('net.exe', ['share', SHARE_NAME])) === 0;
+  return (await run('net.exe', ['share', name])) === 0;
 }
 
 export class ShareStore {

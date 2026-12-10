@@ -12,7 +12,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`)
 
 /**
  * Pide el código de las copias en una ventanita. Sin JavaScript: el formulario «navega» a
- * docunex-codigo:?c=… y aquí se intercepta. Devuelve null si se cierra la ventana.
+ * docuord-codigo:?c=… y aquí se intercepta. Devuelve null si se cierra la ventana.
  */
 export function askCode(opts: { title: string; message: string; error?: string; parent?: BrowserWindow | null; icon?: Electron.NativeImage }): Promise<string | null> {
   const html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${esc(opts.title)}</title>
@@ -21,7 +21,7 @@ h1{font-size:17px;margin:0 0 8px}p{margin:0 0 14px;color:#475569}.err{color:#e11
 input{width:100%;box-sizing:border-box;font:16px/1 ui-monospace,Consolas,monospace;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;letter-spacing:.06em;text-transform:uppercase}
 .row{display:flex;justify-content:flex-end;margin-top:14px}button{font:600 14px "Segoe UI",sans-serif;padding:9px 18px;border:0;border-radius:8px;background:#4f46e5;color:#fff;cursor:pointer}</style>
 </head><body><h1>${esc(opts.title)}</h1><p>${esc(opts.message)}</p>${opts.error ? `<p class="err">${esc(opts.error)}</p>` : ''}
-<form action="docunex-codigo:" method="get"><input name="c" autofocus required autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX">
+<form action="docuord-codigo:" method="get"><input name="c" autofocus required autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX">
 <div class="row"><button type="submit">Aceptar</button></div></form></body></html>`;
   return new Promise(resolve => {
     const parent = opts.parent && !opts.parent.isDestroyed() ? opts.parent : undefined;
@@ -39,7 +39,7 @@ input{width:100%;box-sizing:border-box;font:16px/1 ui-monospace,Consolas,monospa
     };
     w.webContents.on('will-navigate', (e, target) => {
       e.preventDefault();
-      if (target.startsWith('docunex-codigo:')) finish(new URL(target).searchParams.get('c') ?? '');
+      if (target.startsWith('docuord-codigo:')) finish(new URL(target).searchParams.get('c') ?? '');
     });
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     w.once('ready-to-show', () => w.show());
@@ -95,12 +95,12 @@ export class KeyStore {
       let error: string | undefined;
       for (;;) {
         const code = await askCode({
-          title: 'Docunex: código de las copias',
-          message: 'Windows no ha podido abrir la clave de tus documentos (pasa si se restablece el usuario de Windows o se cambia de equipo). Escribe el código de las copias que apuntaste al instalar Docunex.',
+          title: 'DocuOrd: código de las copias',
+          message: 'Windows no ha podido abrir la clave de tus documentos (pasa si se restablece el usuario de Windows o se cambia de equipo). Escribe el código de las copias que apuntaste al instalar DocuOrd.',
           error, icon: this.icon,
         });
         if (code === null) {
-          dialog.showErrorBox('Docunex', 'Sin el código de las copias no se pueden abrir los documentos. Vuelve a abrir Docunex cuando lo tengas.');
+          dialog.showErrorBox('DocuOrd', 'Sin el código de las copias no se pueden abrir los documentos. Vuelve a abrir DocuOrd cuando lo tengas.');
           app.exit(1);
           throw new Error('Sin código');
         }
@@ -117,7 +117,7 @@ export class KeyStore {
 
     if (hasSealedFiles(filesDir)) {
       // Hay documentos cifrados pero ni rastro de su clave: solo una copia de seguridad los recupera.
-      dialog.showErrorBox('Docunex', 'No se encuentra la clave de los documentos de este equipo. Para recuperarlos, usa el menú Archivo → «Restaurar una copia…» con tu última copia de seguridad y su código.');
+      dialog.showErrorBox('DocuOrd', 'No se encuentra la clave de los documentos de este equipo. Para recuperarlos, usa el menú Archivo → «Restaurar una copia…» con tu última copia de seguridad y su código.');
       this.log('Documentos cifrados sin clave');
     }
     const created = newVault(recoveryCode());

@@ -72,7 +72,7 @@ export class Personal {
 
   private async ingestHot(name: string, data: Buffer, folders: string[] = []) {
     const o = await this.owner();
-    if (!o) throw new Error('Docunex aún no está configurado');
+    if (!o) throw new Error('DocuOrd aún no está configurado');
     const cabinetId = folders.length ? await this.cabinetForFolders(o.orgId, folders) : null;
     return ingestFile(this.ingest, { orgId: o.orgId, userId: o.userId, filename: name, mime: '', data, source: 'carpeta', cabinetId });
   }
@@ -199,7 +199,7 @@ export class Personal {
   async backup(): Promise<string> {
     const s = await this.settings();
     const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
-    const dir = path.join(s.backupDir, `Docunex-copia-${stamp}`);
+    const dir = path.join(s.backupDir, `DocuOrd-copia-${stamp}`);
     try {
       await mkdir(dir, { recursive: true });
       const dump = Buffer.from(await (await this.deps.dumpDb()).arrayBuffer());
@@ -215,10 +215,11 @@ export class Personal {
         if ((e as { code?: string }).code !== 'ENOENT') throw e;
       });
       await writeFile(path.join(dir, 'LEEME.txt'),
-        'Copia de seguridad de Docunex.\r\nPara recuperarla: abre Docunex, menú Archivo → «Restaurar una copia…» y elige esta carpeta.\r\n' +
+        'Copia de seguridad de DocuOrd.\r\nPara recuperarla: abre DocuOrd, menú Archivo → «Restaurar una copia…» y elige esta carpeta.\r\n' +
         'Contiene todos tus documentos: guárdala en un lugar seguro (disco externo, OneDrive).\r\n' +
         (v ? 'Está cifrada: para restaurarla en otro equipo hace falta el «código de las copias» (Ajustes → Carpeta caliente y copias).\r\n' : ''));
-      const old = (await readdir(s.backupDir)).filter(n => n.startsWith('Docunex-copia-')).sort().reverse().slice(KEEP_BACKUPS);
+      const old = (await readdir(s.backupDir)).filter(n => /^Doc(uOrd|unex)-copia-/.test(n))
+        .sort((a, b) => a.slice(a.indexOf('-copia-')).localeCompare(b.slice(b.indexOf('-copia-')))).reverse().slice(KEEP_BACKUPS); // también las de cuando se llamaba Docunex
       for (const n of old) await rm(path.join(s.backupDir, n), { recursive: true, force: true });
       await this.save({ lastBackup: new Date().toISOString(), lastBackupError: null });
       return dir;
@@ -241,7 +242,7 @@ const BACKUP_KEY = 'clave.json';
 
 const exists = (f: string) => stat(f).then(x => x.isFile(), () => false);
 
-/** Comprueba que una carpeta es una copia de Docunex válida. */
+/** Comprueba que una carpeta es una copia de DocuOrd válida. */
 export async function isBackup(dir: string): Promise<boolean> {
   return (await exists(path.join(dir, BACKUP_DB))) || (await exists(path.join(dir, BACKUP_DB_SEALED)));
 }
@@ -265,11 +266,11 @@ export async function keyForBackup(dir: string, current: Vault | undefined, code
 }
 
 /**
- * Restaura una copia. Se llama con Docunex parado. Lo actual no se borra: se aparta con la fecha.
+ * Restaura una copia. Se llama con DocuOrd parado. Lo actual no se borra: se aparta con la fecha.
  * Una copia cifrada necesita su clave (ver keyForBackup); tras restaurarla, esa pasa a ser la del equipo.
  */
 export async function restoreBackup(backupDir: string, dataDir: string, filesDir: string, vault?: Vault | null): Promise<void> {
-  if (!(await isBackup(backupDir))) throw new Error('Esa carpeta no es una copia de Docunex');
+  if (!(await isBackup(backupDir))) throw new Error('Esa carpeta no es una copia de DocuOrd');
   const sealed = await exists(path.join(backupDir, BACKUP_DB_SEALED));
   if (sealed && !vault) throw new Error('Esta copia está cifrada: hace falta el código de las copias');
   // Se descifra antes de tocar nada: si la clave no vale, lo actual queda intacto.
@@ -343,7 +344,7 @@ export const personalRoutes = (db: Db, p: Personal, cookie: { secure: boolean; d
   });
 
   app.post('/setup', async (req, reply) => {
-    if (await p.owner()) throw new HttpError(409, 'Docunex ya está configurado');
+    if (await p.owner()) throw new HttpError(409, 'DocuOrd ya está configurado');
     const b = Setup.parse(req.body);
     // Sin contraseña de uso: se genera una aleatoria que nadie conoce.
     const hash = await hashPassword(randomBytes(24).toString('base64url'));

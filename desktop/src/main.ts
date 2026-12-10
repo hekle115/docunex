@@ -1,4 +1,4 @@
-// Docunex, edición personal para Windows: el servidor y la base de datos van dentro del programa.
+// DocuOrd, edición personal para Windows: el servidor y la base de datos van dentro del programa.
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, session, shell, Tray, type MenuItemConstructorOptions } from 'electron';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -12,20 +12,26 @@ import { isBackup, keyForBackup, Personal, personalSessionToken, restoreBackup }
 import { sealExisting, type Vault } from '../../server/src/vault.js';
 import { askCode, KeyStore, prettyCode } from './keys.js';
 import { createPglite, type PgliteDb } from '../../server/src/pglite.js';
-import { computerName, lanIps, runElevated, scannerPassword, SHARE_NAME, SHARE_USER, shareExists, ShareStore, type ShareInfo } from './share.js';
+import { computerName, lanIps, runElevated, scannerPassword, SHARE_NAMES, shareExists, shareNames, ShareStore, type ShareInfo } from './share.js';
 import { SealedDiskStorage } from '../../server/src/storage.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const resources = path.join(here, '..');
 const startHidden = process.argv.includes('--oculto');
 
+// Antes el programa se llamaba Docunex: si ese equipo ya tiene datos con el nombre antiguo, se siguen usando ahí
+// (la clave de los documentos, la base de datos y la carpeta que comparte la copiadora no se mueven).
+const legacyData = path.join(app.getPath('appData'), 'Docunex');
+if (!existsSync(path.join(app.getPath('userData'), 'datos')) && existsSync(path.join(legacyData, 'datos'))) app.setPath('userData', legacyData);
 const userData = app.getPath('userData');
+const docsDir = ['DocuOrd', 'Docunex'].map(n => path.join(app.getPath('documents'), n))
+  .find(d => existsSync(d)) ?? path.join(app.getPath('documents'), 'DocuOrd');
 const paths = {
   data: path.join(userData, 'datos'),
   files: path.join(userData, 'archivos'),
-  log: path.join(userData, 'docunex.log'),
-  hotFolder: path.join(app.getPath('documents'), 'Docunex', 'Entrada'),
-  backups: path.join(app.getPath('documents'), 'Docunex', 'Copias'),
+  log: path.join(userData, existsSync(path.join(userData, 'docunex.log')) ? 'docunex.log' : 'docuord.log'),
+  hotFolder: path.join(docsDir, 'Entrada'),
+  backups: path.join(docsDir, 'Copias'),
   share: path.join(userData, 'compartir.json'),
 };
 
@@ -102,11 +108,11 @@ async function stopServer(): Promise<void> {
 
 function createWindow(): void {
   win = new BrowserWindow({
-    width: 1280, height: 840, minWidth: 900, minHeight: 600, title: 'Docunex', icon: icon(), show: false,
+    width: 1280, height: 840, minWidth: 900, minHeight: 600, title: 'DocuOrd', icon: icon(), show: false,
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, plugins: true },
   });
   win.once('ready-to-show', () => { if (!startHidden) win?.show(); });
-  // Los enlaces externos se abren en el navegador; la ventana solo muestra Docunex.
+  // Los enlaces externos se abren en el navegador; la ventana solo muestra DocuOrd.
   win.webContents.setWindowOpenHandler(({ url: target }) => {
     if (/^https?:\/\//.test(target) && !target.startsWith(url)) shell.openExternal(target);
     return { action: 'deny' };
@@ -114,13 +120,13 @@ function createWindow(): void {
   win.webContents.on('will-navigate', (e, target) => { if (!target.startsWith(url)) e.preventDefault(); });
   win.on('close', e => {
     if (quitting) return;
-    // Cerrar la ventana no cierra Docunex: la carpeta caliente sigue funcionando.
+    // Cerrar la ventana no cierra DocuOrd: la carpeta caliente sigue funcionando.
     e.preventDefault();
     win?.hide();
     relock().catch(err => log(`No se ha podido bloquear: ${(err as Error).message}`));
     if (!trayHintShown && tray) {
       trayHintShown = true;
-      tray.displayBalloon({ title: 'Docunex sigue funcionando', content: 'La carpeta caliente sigue activa. Para cerrarlo del todo: clic derecho en este icono → Salir.', iconType: 'info' });
+      tray.displayBalloon({ title: 'DocuOrd sigue funcionando', content: 'La carpeta caliente sigue activa. Para cerrarlo del todo: clic derecho en este icono → Salir.', iconType: 'info' });
     }
   });
   win.loadURL(url);
@@ -142,21 +148,21 @@ async function openHotFolder(): Promise<void> {
 async function backupNow(): Promise<void> {
   try {
     const dir = await personal!.backup();
-    dialog.showMessageBox({ type: 'info', title: 'Docunex', message: 'Copia de seguridad hecha', detail: dir });
+    dialog.showMessageBox({ type: 'info', title: 'DocuOrd', message: 'Copia de seguridad hecha', detail: dir });
   } catch (e) {
     dialog.showErrorBox('No se ha podido hacer la copia', (e as Error).message);
   }
 }
 
 async function restore(): Promise<void> {
-  const r = await dialog.showOpenDialog({ title: 'Elige la carpeta de la copia (Docunex-copia-…)', properties: ['openDirectory'], defaultPath: (await personal?.settings())?.backupDir });
+  const r = await dialog.showOpenDialog({ title: 'Elige la carpeta de la copia (DocuOrd-copia-… o Docunex-copia-…)', properties: ['openDirectory'], defaultPath: (await personal?.settings())?.backupDir });
   const dir = r.filePaths[0];
   if (!dir) return;
-  if (!(await isBackup(dir))) { dialog.showErrorBox('Docunex', 'Esa carpeta no es una copia de Docunex. Elige una carpeta «Docunex-copia-…».'); return; }
+  if (!(await isBackup(dir))) { dialog.showErrorBox('DocuOrd', 'Esa carpeta no es una copia de DocuOrd. Elige una carpeta «DocuOrd-copia-…».'); return; }
   const ok = await dialog.showMessageBox({
     type: 'warning', buttons: ['Restaurar', 'Cancelar'], defaultId: 1, cancelId: 1, title: 'Restaurar una copia',
     message: '¿Sustituir los documentos actuales por los de la copia?',
-    detail: `Copia: ${path.basename(dir)}\n\nLo actual no se borra: se aparta en la carpeta de datos de Docunex por si lo necesitas. Docunex se reiniciará.`,
+    detail: `Copia: ${path.basename(dir)}\n\nLo actual no se borra: se aparta en la carpeta de datos de DocuOrd por si lo necesitas. DocuOrd se reiniciará.`,
   });
   if (ok.response !== 0) return;
   // Copia cifrada de otro equipo (u otra clave): hace falta su código.
@@ -210,9 +216,9 @@ function buildMenus(): void {
       { label: 'Restaurar una copia…', click: () => restore() },
       { type: 'separator' },
       { label: 'Bloquear (pide la contraseña)', accelerator: 'Ctrl+L', click: () => {
-        relock().then(done => { if (!done) dialog.showMessageBox({ type: 'info', title: 'Docunex', message: 'No hay contraseña puesta', detail: 'Puedes ponerla en Ajustes → Carpeta caliente y copias → Contraseña al abrir.' }); });
+        relock().then(done => { if (!done) dialog.showMessageBox({ type: 'info', title: 'DocuOrd', message: 'No hay contraseña puesta', detail: 'Puedes ponerla en Ajustes → Carpeta caliente y copias → Contraseña al abrir.' }); });
       } },
-      { label: 'Salir de Docunex', accelerator: 'Ctrl+Q', click: quit },
+      { label: 'Salir de DocuOrd', accelerator: 'Ctrl+Q', click: quit },
     ] },
     { label: 'Ver', submenu: [
       { label: 'Recargar', role: 'reload' },
@@ -220,16 +226,16 @@ function buildMenus(): void {
       { type: 'separator' }, { label: 'Pantalla completa', role: 'togglefullscreen' },
     ] },
     { label: 'Ayuda', submenu: [
-      { label: 'Abrir la carpeta de datos de Docunex', click: () => shell.openPath(userData) },
-      { label: `Acerca de Docunex ${app.getVersion()}`, click: () => dialog.showMessageBox({ type: 'info', title: 'Docunex', message: `Docunex ${app.getVersion()}`, detail: 'Edición personal. Tus documentos se guardan solo en este equipo.' }) },
+      { label: 'Abrir la carpeta de datos de DocuOrd', click: () => shell.openPath(userData) },
+      { label: `Acerca de DocuOrd ${app.getVersion()}`, click: () => dialog.showMessageBox({ type: 'info', title: 'DocuOrd', message: `DocuOrd ${app.getVersion()}`, detail: 'Edición personal. Tus documentos se guardan solo en este equipo.' }) },
     ] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 
   tray = new Tray(icon().resize({ width: 16, height: 16 }));
-  tray.setToolTip('Docunex');
+  tray.setToolTip('DocuOrd');
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Abrir Docunex', click: show },
+    { label: 'Abrir DocuOrd', click: show },
     { label: 'Abrir la carpeta caliente', click: () => openHotFolder() },
     { type: 'separator' },
     { label: 'Salir', click: quit },
@@ -259,11 +265,13 @@ function registerIpc(): void {
   };
   const shareInfo = async (): Promise<ShareInfo> => {
     const st = store.read();
+    // Compartida antes con el nombre de Docunex: se sigue enseñando ese, que es el que tiene la copiadora.
+    const names = st?.enabled ? shareNames(st) : SHARE_NAMES;
     const ok = await signedIn();
     return {
       supported: process.platform === 'win32',
-      enabled: !!st?.enabled, active: await shareExists(),
-      computer: computerName(), ips: lanIps(), share: SHARE_NAME, user: `${computerName()}\\${SHARE_USER}`,
+      enabled: !!st?.enabled, active: await shareExists(names.share),
+      computer: computerName(), ips: lanIps(), share: names.share, user: `${computerName()}\\${names.user}`,
       password: ok && st?.enabled ? st.password : null,
       folder: st?.folder ?? null, at: st?.at ?? null, warnings: st?.warnings ?? [],
     };
@@ -272,18 +280,20 @@ function registerIpc(): void {
   ipcMain.handle('legajo:setShare', async (e, action: unknown) => {
     if (!fromUs(e) || !personal || process.platform !== 'win32') return { error: 'No disponible' };
     if (action !== 'on' && action !== 'off' && action !== 'rotate') return { error: 'Acción no válida' };
-    if (!(await signedIn())) return { error: 'Abre Docunex primero' };
+    if (!(await signedIn())) return { error: 'Abre DocuOrd primero' };
     const prev = store.read();
     const folder = (await personal.settings()).hotFolder;
     mkdirSync(folder, { recursive: true });
     const password = action === 'on' && prev?.enabled && prev.password ? prev.password : scannerPassword();
-    const r = await runElevated(action === 'off' ? 'off' : 'on', action === 'off' ? (prev?.folder ?? folder) : folder, password);
+    // Si ya estaba compartida, se mantienen sus nombres para no desconfigurar la copiadora.
+    const names = prev?.enabled || action === 'off' ? shareNames(prev) : SHARE_NAMES;
+    const r = await runElevated(action === 'off' ? 'off' : 'on', action === 'off' ? (prev?.folder ?? folder) : folder, password, names);
     if (!r) return { error: 'Cancelado: Windows no dio permiso de administrador.' };
     log(`compartir ${action}: ${r.ok ? 'ok' : r.error}`);
     if (!r.ok) return { error: r.error ?? 'No se pudo completar' };
     store.write(action === 'off'
-      ? { enabled: false, folder: prev?.folder ?? folder, password: '', at: new Date().toISOString(), warnings: [] }
-      : { enabled: true, folder, password, at: new Date().toISOString(), warnings: r.warnings });
+      ? { enabled: false, folder: prev?.folder ?? folder, password: '', at: new Date().toISOString(), warnings: [], ...names }
+      : { enabled: true, folder, password, at: new Date().toISOString(), warnings: r.warnings, ...names });
     return { info: await shareInfo() };
   });
   ipcMain.handle('legajo:getAutoStart', e => fromUs(e) && app.getLoginItemSettings().openAtLogin);
@@ -295,7 +305,7 @@ function registerIpc(): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.setAppUserModelId('es.docunex.personal');
+  app.setAppUserModelId('es.docuord.personal');
   app.on('second-instance', show);
   app.on('before-quit', () => { quitting = true; });
   app.on('will-quit', e => {
@@ -309,7 +319,7 @@ if (!app.requestSingleInstanceLock()) {
       await startServer();
     } catch (e) {
       log(`Error al arrancar: ${(e as Error).stack}`);
-      dialog.showErrorBox('Docunex no ha podido arrancar', `${(e as Error).message}\n\nRegistro: ${paths.log}`);
+      dialog.showErrorBox('DocuOrd no ha podido arrancar', `${(e as Error).message}\n\nRegistro: ${paths.log}`);
       app.exit(1);
       return;
     }

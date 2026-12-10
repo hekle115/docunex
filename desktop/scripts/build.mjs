@@ -1,5 +1,5 @@
-// Prepara Docunex para Windows: empaqueta el código, instala lo necesario para Windows y crea el instalador.
-// Uso: node scripts/build.mjs            → desktop/release/Docunex-Setup-<versión>.exe
+// Prepara DocuOrd para Windows: empaqueta el código, instala lo necesario para Windows y crea el instalador.
+// Uso: node scripts/build.mjs            → desktop/release/DocuOrd-Setup-<versión>.exe
 //      node scripts/build.mjs --bundle-only → solo desktop/stage (para probar en este equipo)
 import { build } from 'esbuild';
 import { execSync } from 'node:child_process';
@@ -42,17 +42,17 @@ cpSync(path.join(desktop, 'build'), path.join(stage, 'build'), { recursive: true
 
 const electronVersion = versionOf('electron');
 writeFileSync(path.join(stage, 'package.json'), JSON.stringify({
-  name: 'docunex',
-  productName: 'Docunex',
+  name: 'docuord',
+  productName: 'DocuOrd',
   version: pkg.version,
-  description: 'Docunex Document Management Platform',
-  author: 'Docunex',
+  description: 'DocuOrd Document Management Platform',
+  author: 'DocuOrd',
   type: 'module',
   main: 'dist/main.mjs',
   dependencies: Object.fromEntries(EXTERNAL.map(n => [n, versionOf(n)])),
   build: {
-    appId: 'es.docunex.personal',
-    productName: 'Docunex',
+    appId: 'es.docuord.personal',
+    productName: 'DocuOrd',
     electronVersion,
     directories: { output: path.join(desktop, 'release'), buildResources: 'build' },
     files: ['dist/**', 'web/**', 'migrations/**', 'build/**', 'node_modules/**', 'package.json'],
@@ -78,8 +78,8 @@ if (!bundleOnly) {
   // que funciona en Linux sin Wine.
   run(`npx --prefix "${root}" electron-builder --win dir --x64 --projectDir "${stage}"`, root);
   const appDir = path.join(desktop, 'release', 'win-unpacked');
-  await setExeResources(path.join(appDir, 'Docunex.exe'), path.join(desktop, 'build', 'icon.ico'), pkg.version);
-  const out = path.join(desktop, 'release', `Docunex-Setup-${pkg.version}.exe`);
+  await setExeResources(path.join(appDir, 'DocuOrd.exe'), path.join(desktop, 'build', 'icon.ico'), pkg.version);
+  const out = path.join(desktop, 'release', `DocuOrd-Setup-${pkg.version}.exe`);
   run(`makensis -V2 -DAPP_DIR="${appDir}" -DVERSION="${pkg.version}" -DOUT_FILE="${out}" installer.nsi`, path.join(desktop, 'build'));
   console.log(`\nInstalador listo: ${out}`);
 }
@@ -101,8 +101,8 @@ async function setExeResources(exe, icoFile, version) {
   vi.setFileVersion(a, b, c, 0, 1033);
   vi.setProductVersion(a, b, c, 0, 1033);
   vi.setStringValues({ lang: 1033, codepage: 1200 }, {
-    ProductName: 'Docunex', FileDescription: 'Docunex', CompanyName: 'Docunex', OriginalFilename: 'Docunex.exe',
-    InternalName: 'Docunex', LegalCopyright: 'Docunex', FileVersion: version, ProductVersion: version,
+    ProductName: 'DocuOrd', FileDescription: 'DocuOrd', CompanyName: 'DocuOrd', OriginalFilename: 'DocuOrd.exe',
+    InternalName: 'DocuOrd', LegalCopyright: 'DocuOrd', FileVersion: version, ProductVersion: version,
   });
   vi.outputToResourceEntries(res.entries);
   res.outputResource(pe);

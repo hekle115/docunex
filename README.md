@@ -1,10 +1,10 @@
-# Docunex — Document Management Platform
+# DocuOrd — Document Management Platform
 
 Gestor documental para despachos y empresas de cualquier sector en España, en dos ediciones con el mismo código:
 
 - **Nube** (`server` + `web`): varias organizaciones, usuarios y roles, archivos cifrados e IA opcional.
 - **Personal para Windows** (`desktop`): un solo usuario, sin cuentas ni nube ni IA. Base de datos integrada (PGlite),
-  OCR de PDF escaneados y **carpeta caliente** (`Documentos\Docunex\Entrada`) para la copiadora, con copias de seguridad diarias.
+  OCR de PDF escaneados y **carpeta caliente** (`Documentos\DocuOrd\Entrada`) para la copiadora, con copias de seguridad diarias.
   Una copia de la edición personal contiene la base de datos y los archivos: es la vía para pasar después a la nube.
 
 Los documentos se clasifican solos en archivadores.
@@ -58,7 +58,7 @@ Las pruebas cubren la clasificación, el enmascarado, los permisos, el aislamien
 ## Edición personal para Windows
 
 ```bash
-npm run build:win    # desktop/release/Docunex-Setup-<versión>.exe
+npm run build:win    # desktop/release/DocuOrd-Setup-<versión>.exe
 ```
 
 Se compila desde Linux sin Wine: electron-builder prepara la carpeta del programa, `resedit` pone el icono en el .exe

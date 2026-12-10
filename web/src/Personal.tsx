@@ -10,7 +10,7 @@ export interface HotStatus {
 interface PersonalSettings { hotFolder: string; hotFolderEnabled: boolean; backupDir: string; backupEnabled: boolean; lastBackup: string | null; lastBackupError: string | null; keepOriginals: boolean }
 interface PersonalState { settings: PersonalSettings; hot: HotStatus }
 
-/** Primera vez que se abre Docunex en este equipo. */
+/** Primera vez que se abre DocuOrd en este equipo. */
 export function Setup({ onDone }: { onDone: () => void }) {
   const [f, setF] = useState({ name: '', orgName: '', sector: 'despacho' });
   const [error, setError] = useState('');
@@ -21,7 +21,7 @@ export function Setup({ onDone }: { onDone: () => void }) {
   return (
     <div className="login">
       <form className="card" onSubmit={submit}>
-        <h1>Docunex</h1>
+        <h1>DocuOrd</h1>
         <p className="tagline">Document Management Platform</p>
         <p className="muted">Bienvenido. Unos datos para empezar; todo se guarda solo en este equipo.</p>
         <label>Tu nombre<input required value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></label>
@@ -72,7 +72,7 @@ export function PersonalTab({ onChanged }: { onChanged: () => void }) {
     <div>
       <div className="card wide">
         <h4>Carpeta caliente</h4>
-        <p className="muted small">Configura la copiadora para que guarde los escaneos (PDF) en esta carpeta, o arrastra archivos a ella. Docunex los lee, también los escaneados, y los archiva solo. Los originales pasan a la subcarpeta «Procesados».</p>
+        <p className="muted small">Configura la copiadora para que guarde los escaneos (PDF) en esta carpeta, o arrastra archivos a ella. DocuOrd los lee, también los escaneados, y los archiva solo.</p>
         <label>Carpeta
           <div className="row tight">
             <input value={s.hotFolder} readOnly />
@@ -83,10 +83,10 @@ export function PersonalTab({ onChanged }: { onChanged: () => void }) {
         {!d && <label>Ruta<input defaultValue={s.hotFolder} onBlur={e => e.target.value !== s.hotFolder && save({ hotFolder: e.target.value })} /></label>}
         <label className="check"><input type="checkbox" checked={s.hotFolderEnabled} onChange={e => save({ hotFolderEnabled: e.target.checked })} /> Vigilar la carpeta</label>
         <label className="check"><input type="checkbox" checked={s.keepOriginals} onChange={e => save({ keepOriginals: e.target.checked })} /> Guardar también los originales en «Procesados»</label>
-        {s.keepOriginals && vault?.encrypted && <p className="muted small">Ojo: los originales de «Procesados» quedan <b>sin cifrar</b>. Docunex ya guarda su propia copia cifrada, así que normalmente no hacen falta.</p>}
+        {s.keepOriginals && vault?.encrypted && <p className="muted small">Ojo: los originales de «Procesados» quedan <b>sin cifrar</b>. DocuOrd ya guarda su propia copia cifrada, así que normalmente no hacen falta.</p>}
         <p className="small">
           {h.error ? <span className="error">{h.error}</span>
-            : h.running ? <>Vigilando. Última revisión: {h.lastScan ? fmtDateTime(h.lastScan) : '—'} · {h.processed} procesados desde que se abrió Docunex.</>
+            : h.running ? <>Vigilando. Última revisión: {h.lastScan ? fmtDateTime(h.lastScan) : '—'} · {h.processed} procesados desde que se abrió DocuOrd.</>
             : <span className="muted">Desactivada.</span>}
         </p>
         <button disabled={!!busy || !h.running} onClick={() => act('scan', async () => {
@@ -117,7 +117,7 @@ export function PersonalTab({ onChanged }: { onChanged: () => void }) {
 
       <div className="card wide">
         <h4>Copias de seguridad</h4>
-        <p className="muted small">Todo Docunex está en este equipo: si el disco falla, solo te quedará la copia. Elige una carpeta en un disco externo o en OneDrive. Se hace una copia al día y se guardan las 10 últimas.</p>
+        <p className="muted small">Todo DocuOrd está en este equipo: si el disco falla, solo te quedará la copia. Elige una carpeta en un disco externo o en OneDrive. Se hace una copia al día y se guardan las 10 últimas.</p>
         <label>Carpeta de copias
           <div className="row tight">
             <input value={s.backupDir} readOnly />
@@ -135,7 +135,7 @@ export function PersonalTab({ onChanged }: { onChanged: () => void }) {
         })}>{busy === 'backup' ? 'Copiando…' : 'Hacer copia ahora'}</button>
         <p className="muted small">Para recuperar una copia: menú Archivo → «Restaurar una copia…».</p>
         {vault?.encrypted && <div className="vault">
-          <p className="small"><b>🔒 Documentos y copias cifrados (AES-256).</b> Fuera de Docunex no se pueden abrir.</p>
+          <p className="small"><b>🔒 Documentos y copias cifrados (AES-256).</b> Fuera de DocuOrd no se pueden abrir.</p>
           <p className="small">Código de las copias: <code>{vault.code}</code> <button type="button" className="small" onClick={() => navigator.clipboard.writeText(vault.code ?? '')}>Copiar</button></p>
           <p className="muted small">Apúntalo en un lugar seguro, fuera de este equipo. Hace falta para restaurar una copia en otro PC, o si Windows pierde la clave (por ejemplo, al restablecer el usuario). Sin él, las copias no se pueden abrir.</p>
         </div>}
@@ -144,8 +144,8 @@ export function PersonalTab({ onChanged }: { onChanged: () => void }) {
       {d && autoStart !== null && <div className="card wide">
         <h4>Arranque</h4>
         <label className="check"><input type="checkbox" checked={autoStart} onChange={async e => { await d.setAutoStart(e.target.checked); setAutoStart(e.target.checked); }} />
-          Abrir Docunex al encender el equipo, para que la carpeta caliente funcione siempre</label>
-        <p className="muted small">Al cerrar la ventana, Docunex sigue funcionando junto al reloj de Windows. Para cerrarlo del todo: menú Archivo → Salir.</p>
+          Abrir DocuOrd al encender el equipo, para que la carpeta caliente funcione siempre</label>
+        <p className="muted small">Al cerrar la ventana, DocuOrd sigue funcionando junto al reloj de Windows. Para cerrarlo del todo: menú Archivo → Salir.</p>
       </div>}
       <LockCard />
       {msg && <p className="notice">{msg}</p>}
@@ -153,7 +153,7 @@ export function PersonalTab({ onChanged }: { onChanged: () => void }) {
   );
 }
 
-/** Pantalla para abrir Docunex cuando tiene contraseña. */
+/** Pantalla para abrir DocuOrd cuando tiene contraseña. */
 export function Unlock({ onDone }: { onDone: () => void }) {
   const [pw, setPw] = useState('');
   const [error, setError] = useState('');
@@ -169,7 +169,7 @@ export function Unlock({ onDone }: { onDone: () => void }) {
   }
   if (recovered) return (
     <div className="login"><div className="card">
-      <h1>Docunex</h1>
+      <h1>DocuOrd</h1>
       <p className="tagline">Document Management Platform</p>
       <p>Has entrado con el código de recuperación, así que <b>se ha quitado la contraseña</b>. Puedes poner una nueva en Ajustes → Carpeta caliente y copias.</p>
       <button className="primary" onClick={onDone}>Continuar</button>
@@ -178,7 +178,7 @@ export function Unlock({ onDone }: { onDone: () => void }) {
   return (
     <div className="login">
       <form className="card" onSubmit={submit}>
-        <h1>Docunex</h1>
+        <h1>DocuOrd</h1>
         <p className="tagline">Document Management Platform</p>
         <label>Contraseña<input type="password" autoFocus required autoComplete="current-password" value={pw} onChange={e => setPw(e.target.value)} /></label>
         {error && <p className="error">{error}</p>}
@@ -215,7 +215,7 @@ function LockCard() {
   return (
     <div className="card wide">
       <h4>Contraseña al abrir {locked ? <span className="badge aprobado">Activada</span> : <span className="badge">Desactivada</span>}</h4>
-      <p className="muted small">Opcional. Se pide al abrir Docunex y cada vez que vuelves a abrir la ventana desde el icono junto al reloj (menú Archivo → Bloquear para pedirla ya). La carpeta caliente sigue archivando mientras tanto.
+      <p className="muted small">Opcional. Se pide al abrir DocuOrd y cada vez que vuelves a abrir la ventana desde el icono junto al reloj (menú Archivo → Bloquear para pedirla ya). La carpeta caliente sigue archivando mientras tanto.
         Protege frente a otras personas que usen este equipo; los archivos del disco no se cifran, así que conviene que Windows también tenga contraseña.</p>
       {code && <div className="hint">
         <b>Apunta este código de recuperación y guárdalo en un sitio seguro:</b>
@@ -262,21 +262,21 @@ function ShareCard({ d }: { d: DesktopBridge }) {
   return (
     <div className="card wide">
       <h4>Compartir con la copiadora</h4>
-      <p className="muted small">Comparte la carpeta caliente en la red de la oficina para que la copiadora pueda «escanear a carpeta» (SMB). Docunex crea un usuario de Windows solo para la copiadora, «{info.user}», con una contraseña propia; solo puede dejar archivos en la carpeta caliente.</p>
+      <p className="muted small">Comparte la carpeta caliente en la red de la oficina para que la copiadora pueda «escanear a carpeta» (SMB). DocuOrd crea un usuario de Windows solo para la copiadora, «{info.user}», con una contraseña propia; solo puede dejar archivos en la carpeta caliente.</p>
       {info.enabled ? <>
         {!info.active && <p className="error small">Windows no tiene ahora la carpeta compartida. Pulsa «Volver a compartir».</p>}
         <table className="list compact"><tbody>
           <Row k="Carpeta en red" v={`\\\\${info.computer}\\${info.share}`} />
           {info.ips.map(ip => <Row key={ip} k="Por IP" v={`\\\\${ip}\\${info.share}`} />)}
           <Row k="Usuario" v={info.user} />
-          {info.password ? <Row k="Contraseña" v={info.password} /> : <tr><th>Contraseña</th><td colSpan={2} className="muted">Abre Docunex para verla</td></tr>}
+          {info.password ? <Row k="Contraseña" v={info.password} /> : <tr><th>Contraseña</th><td colSpan={2} className="muted">Abre DocuOrd para verla</td></tr>}
         </tbody></table>
         <p className="muted small">Para una subcarpeta, añade su nombre al final: {`\\\\${info.computer}\\${info.share}\\Facturas`}. Compartida desde {info.at ? fmtDateTime(info.at) : '—'}.</p>
         {info.warnings.map((w, i) => <p key={i} className="error small">{w}</p>)}
         <div className="row">
           <button disabled={busy} onClick={() => run('on')}>Volver a compartir</button>
           <button disabled={busy} onClick={() => run('rotate', 'Se pondrá una contraseña nueva y habrá que cambiarla también en la copiadora. ¿Seguir?')}>Cambiar contraseña</button>
-          <button disabled={busy} onClick={() => run('off', 'La copiadora dejará de poder escanear a Docunex. ¿Seguir?')}>Dejar de compartir</button>
+          <button disabled={busy} onClick={() => run('off', 'La copiadora dejará de poder escanear a DocuOrd. ¿Seguir?')}>Dejar de compartir</button>
         </div>
       </> : (
         <button className="primary" disabled={busy} onClick={() => run('on')}>Compartir en red</button>

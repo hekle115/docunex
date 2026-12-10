@@ -22,7 +22,7 @@ export function Login({ onDone }: { onDone: () => void }) {
   return (
     <div className="login">
       <form className="card" onSubmit={submit}>
-        <h1>Docunex</h1>
+        <h1>DocuOrd</h1>
         <p className="tagline">Document Management Platform</p>
         <p className="muted">Gestión documental para despachos y empresas de cualquier sector</p>
         {mode === 'signup' && <>

@@ -57,7 +57,7 @@ export function App() {
   if (session === null && edition.edition === 'personal') {
     return edition.needsSetup ? <Setup onDone={loadMe} />
       : edition.locked ? <Unlock onDone={loadMe} />
-      : <div className="center muted">La sesión ha caducado. Cierra Docunex (Archivo → Salir) y vuelve a abrirlo.</div>;
+      : <div className="center muted">La sesión ha caducado. Cierra DocuOrd (Archivo → Salir) y vuelve a abrirlo.</div>;
   }
   if (session === null) return <Login onDone={loadMe} />;
   const personal = session.org.edition === 'personal';
@@ -74,7 +74,7 @@ export function App() {
     return false;
   };
   // Arrastrar documentos de la lista a una carpeta del menú.
-  const DOCS = 'application/x-docunex-ids';
+  const DOCS = 'application/x-docuord-ids';
   const dropProps = (target: string) => canMove ? {
     onDragOver: (e: DragEvent) => { if (e.dataTransfer.types.includes(DOCS)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setDropOn(target); } },
     onDragLeave: () => setDropOn(d => d === target ? null : d),
@@ -92,7 +92,7 @@ export function App() {
 
   return (
     <div className="shell">
-      <div className="brand"><div>Docunex<small>Document Management Platform</small></div></div>
+      <div className="brand"><div>DocuOrd<small>Document Management Platform</small></div></div>
       <header className="top">
         <div className="org-name">{session.org.name}</div>
         {personal ? <div className="who">{session.user.name}</div> : <div className="who">

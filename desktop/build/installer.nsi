@@ -15,10 +15,10 @@ SetCompressorDictSize 64
   !define VERSION "0.0.0"
 !endif
 !ifndef OUT_FILE
-  !define OUT_FILE "Docunex-Setup-${VERSION}.exe"
+  !define OUT_FILE "DocuOrd-Setup-${VERSION}.exe"
 !endif
 !ifndef PRODUCT
-  !define PRODUCT "Docunex"
+  !define PRODUCT "DocuOrd"
 !endif
 !define EXE "${PRODUCT}.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT}"
@@ -81,6 +81,26 @@ Section "${PRODUCT}" SecMain
   CreateShortCut "$SMPROGRAMS\${PRODUCT}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\icon.ico" 0
   CreateShortCut "$DESKTOP\${PRODUCT}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\icon.ico" 0
 
+  ; Antes se llamaba Docunex: se quita el programa antiguo para que no vigilen los dos la misma carpeta.
+  ; Sus datos no se tocan: DocuOrd los sigue usando donde están.
+  nsExec::Exec 'taskkill /IM "Docunex.exe" /T /F'
+  Sleep 500
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Docunex" "InstallLocation"
+  ${If} $0 != ""
+  ${AndIf} $0 != "$INSTDIR"
+    RMDir /r "$0"
+  ${EndIf}
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Docunex"
+  Delete "$SMPROGRAMS\Docunex.lnk"
+  Delete "$DESKTOP\Docunex.lnk"
+  ; Si Docunex arrancaba con Windows, DocuOrd también (si no, la carpeta caliente dejaría de funcionar tras reiniciar).
+  ReadRegStr $1 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "es.docunex.personal"
+  ${If} $1 != ""
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "es.docuord.personal" '"$INSTDIR\${EXE}" --oculto'
+  ${EndIf}
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Docunex"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "es.docunex.personal"
+
   WriteUninstaller "$INSTDIR\Desinstalar ${PRODUCT}.exe"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${PRODUCT}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
@@ -99,7 +119,7 @@ Section "Uninstall"
   Delete "$DESKTOP\${PRODUCT}.lnk"
   ; Quita el arranque automático con Windows, si se activó.
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCT}"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "es.docunex.personal"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "es.docuord.personal"
   RMDir /r "$INSTDIR"
   DeleteRegKey HKCU "${UNINST_KEY}"
   ${IfNot} ${Silent}

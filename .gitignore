@@ -3,4 +3,5 @@ dist
 .env
 data
 *.log
+docuord.bundle
 docunex.bundle

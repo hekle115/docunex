@@ -42,6 +42,7 @@ export function unseal(key: Buffer, buf: Buffer, aad: string): Buffer {
 
 /** Huella corta de la clave, para saber si una copia usa la misma clave sin pedir el código. */
 export function keyId(key: Buffer): string {
+  // «docunex» es el nombre anterior del programa: no se cambia, o las copias ya hechas no se reconocerían.
   return createHash('sha256').update('docunex-key-id').update(key).digest('hex').slice(0, 16);
 }
 
