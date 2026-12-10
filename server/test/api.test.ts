@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { SECTOR_IDS } from '../src/sectors.js';
 import type { FastifyInstance } from 'fastify';
 import type { Db } from '../src/db.js';
 import { Client, FakeAi, setup, signup } from './helpers.js';
@@ -191,7 +192,7 @@ describe('permisos y aislamiento', () => {
 describe('carpetas y tipos de organización', () => {
   it('cada tipo de organización tiene sus carpetas y nombres', async () => {
     const sectors = (await new Client(app).req('GET', '/api/sectors')).body.sectors;
-    expect(sectors.map((s: { id: string }) => s.id)).toEqual(['despacho', 'asesoria', 'empresa', 'inmobiliaria', 'construccion', 'clinica']);
+    expect(sectors.map((s: { id: string }) => s.id)).toEqual([...SECTOR_IDS]);
     const obra = await signup(app, 'construccion', 'jefe@obras.test');
     const me = (await obra.req('GET', '/api/me')).body;
     expect(me.org.labels).toMatchObject({ matter: 'Obra', matters: 'Obras', client: 'Promotor' });
@@ -247,6 +248,20 @@ describe('carpetas y tipos de organización', () => {
     expect((await c.req('DELETE', `/api/matters/${vacio}`)).status).toBe(200);
     const ids = (await c.req('GET', '/api/matters')).body.matters.map((m: { id: string }) => m.id);
     expect(ids).toEqual([lleno]);
+  });
+});
+
+describe('nuevos sectores', () => {
+  it('un colegio empieza con sus archivadores, sus subcarpetas y «Alumnos»', async () => {
+    const c = await signup(app, 'colegio', 'secretaria@colegio.test');
+    const me = (await c.req('GET', '/api/me')).body;
+    expect(me.org.labels.matters).toBe('Alumnos');
+    const cabs = (await c.req('GET', '/api/cabinets')).body.cabinets;
+    const exp = cabs.find((x: { slug: string }) => x.slug === 'expedientes');
+    expect(exp.retention_years).toBeNull();
+    expect(cabs.find((x: { slug: string }) => x.slug === 'actas').parent_id).toBe(exp.id);
+    const sectors = (await c.req('GET', '/api/sectors')).body.sectors.map((s: { id: string }) => s.id);
+    expect(sectors).toEqual(expect.arrayContaining(['colegio', 'fincas', 'taller', 'asociacion']));
   });
 });
 

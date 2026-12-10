@@ -12,7 +12,7 @@ Los documentos se clasifican solos en archivadores.
 ## Qué hace esta versión (MVP, fase 1)
 
 - **Organizaciones** independientes (cada una solo ve lo suyo), con usuarios y roles: administrador, editor y solo lectura.
-- **Archivadores** con plazo de conservación, palabras clave y opción «excluido de la IA». Admiten subcarpetas (hasta 4 niveles) y vienen creados según el tipo de organización: despacho de abogados, asesoría o gestoría, empresa general, inmobiliaria, construcción o clínica. Al borrar uno con documentos, se mueven a otro archivador.
+- **Archivadores** con plazo de conservación, palabras clave y opción «excluido de la IA». Admiten subcarpetas (hasta 4 niveles) y vienen creados según el tipo de organización: despacho de abogados, asesoría o gestoría, empresa general, inmobiliaria, administración de fincas, construcción, clínica, residencia de mayores, colegio, academia, taller mecánico, transporte, hostelería, comercio o asociación/ONG. Los archivadores que deben guardarse siempre (actas, expedientes académicos…) vienen con conservación indefinida. Al borrar uno con documentos, se mueven a otro archivador.
 - **Asuntos o expedientes** (su nombre cambia según el tipo: obras, inmuebles, proyectos… y se puede personalizar), con acceso restringido a sus miembros. Un documento se asigna solo a un asunto si contiene su referencia o el nombre del cliente.
 - **Subida** de varios archivos a la vez, con detección de duplicados. Los archivos se guardan **cifrados** (AES-256-GCM).
 - **Clasificación mixta**:

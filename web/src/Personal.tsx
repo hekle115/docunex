@@ -25,7 +25,7 @@ export function Setup({ onDone }: { onDone: () => void }) {
         <p className="tagline">Document Management Platform</p>
         <p className="muted">Bienvenido. Unos datos para empezar; todo se guarda solo en este equipo.</p>
         <label>Tu nombre<input required value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></label>
-        <label>Nombre del despacho o empresa<input required value={f.orgName} onChange={e => setF({ ...f, orgName: e.target.value })} /></label>
+        <label>Nombre de la empresa, despacho o centro<input required value={f.orgName} onChange={e => setF({ ...f, orgName: e.target.value })} /></label>
         <label>Tipo
           <SectorSelect value={f.sector} onChange={v => setF({ ...f, sector: v })} />
         </label>

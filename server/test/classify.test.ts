@@ -115,3 +115,38 @@ describe('sugerencia de palabras clave', () => {
     expect(suggestKeywords(recibos.slice(0, 1), otros, [])).toEqual([]);
   });
 });
+
+describe('sectores', () => {
+  const ruleSet = (sector: keyof typeof SECTORS): CabinetRule[] => {
+    const parent = new Map<string, string>();
+    const walk = (list: typeof SECTORS.empresa.cabinets) => { for (const c of list) for (const ch of c.children ?? []) { parent.set(ch.slug, c.slug); walk([ch]); } };
+    walk(SECTORS[sector].cabinets);
+    return flatCabinets(sector).map(c => ({ ...c, id: c.slug, parent_id: parent.get(c.slug) ?? null }));
+  };
+  it('cada sector tiene archivadores con nombres únicos y palabras clave', () => {
+    for (const id of Object.keys(SECTORS) as Array<keyof typeof SECTORS>) {
+      const all = flatCabinets(id);
+      expect(new Set(all.map(c => c.slug)).size, id).toBe(all.length);
+      expect(all.some(c => c.slug === 'otros'), id).toBe(true);
+      for (const c of all) if (c.slug !== 'otros') expect(c.keywords.length, `${id}/${c.slug}`).toBeGreaterThan(2);
+    }
+  });
+  it.each([
+    ['colegio', 'ACTA DE EVALUACIÓN - Sesión de evaluación final. Calificaciones finales del grupo 3º B. Promoción.', 'actas'],
+    ['colegio', 'Autorización para la excursión al museo. Yo, padre, madre o tutor, autorizo a mi hijo...', 'autorizaciones'],
+    ['fincas', 'ACTA DE LA JUNTA ORDINARIA de la comunidad de propietarios. Orden del día: 1. Aprobación de cuentas', 'actas'],
+    ['taller', 'ORDEN DE REPARACIÓN nº 554. Matrícula 1234-ABC. Kilómetros: 85.000. Avería: ruido en el embrague', 'ordenes'],
+    ['transporte', 'CMR - Carta de porte internacional. Remitente: ... Destinatario: ... Mercancía: 12 palets', 'portes'],
+    ['hosteleria', 'Plan APPCC. Registro de temperaturas de cámaras. Control de plagas: desinsectación trimestral', 'sanidad'],
+    ['asociacion', 'Resolución de concesión de la subvención. Convocatoria 2026. Plazo de justificación: memoria económica', 'subvenciones'],
+    ['residencia', 'Programa individual de atención (Ley de dependencia). Prestación vinculada al servicio. Servicios sociales', 'dependencia'],
+    ['academia', 'Comunicación de inicio del grupo en FUNDAE. Formación programada por las empresas. Bonificación', 'bonificada'],
+  ] as const)('%s: clasifica bien un documento típico (%#)', (sector, text, expected) => {
+    expect(classifyByRules({ ...base, text, cabinets: ruleSet(sector) }).cabinetId).toBe(expected);
+  });
+  it('expedientes académicos y actas se conservan siempre', () => {
+    const c = flatCabinets('colegio');
+    expect(c.find(x => x.slug === 'expedientes')?.retention_years).toBeNull();
+    expect(c.find(x => x.slug === 'actas')?.retention_years).toBeNull();
+  });
+});

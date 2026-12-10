@@ -1,7 +1,10 @@
 // Tipos de organización: archivadores iniciales (con subcarpetas) y cómo se llaman sus expedientes.
 // Todo es editable después en Ajustes; esto solo da un punto de partida razonable.
 
-export const SECTOR_IDS = ['despacho', 'asesoria', 'empresa', 'inmobiliaria', 'construccion', 'clinica'] as const;
+export const SECTOR_IDS = [
+  'despacho', 'asesoria', 'empresa', 'inmobiliaria', 'fincas', 'construccion', 'clinica', 'residencia',
+  'colegio', 'academia', 'taller', 'transporte', 'hosteleria', 'comercio', 'asociacion',
+] as const;
 export type Sector = typeof SECTOR_IDS[number];
 
 export interface Labels {
@@ -25,7 +28,7 @@ export interface CabinetSeed {
   children?: CabinetSeed[];
 }
 
-const cab = (slug: string, name: string, retention_years: number, keywords: string[], extra: Partial<CabinetSeed> = {}): CabinetSeed =>
+const cab = (slug: string, name: string, retention_years: number | null, keywords: string[], extra: Partial<CabinetSeed> = {}): CabinetSeed =>
   ({ slug, name, retention_years, ai_excluded: false, keywords, ...extra });
 
 const facturas = () => cab('facturas', 'Facturas', 6,
@@ -45,6 +48,7 @@ const rrhh = () => cab('rrhh', 'Recursos humanos', 5,
   });
 const impuestos = () => cab('impuestos', 'Impuestos', 6,
   ['agencia tributaria', 'aeat', 'modelo 303', 'modelo 111', 'modelo 200', 'modelo 390', 'autoliquidacion', 'hacienda', 'requerimiento']);
+const proveedores = () => cab('proveedores', 'Proveedores y albaranes', 6, ['albaran', 'pedido', 'proveedor', 'entrega', 'suministro', 'nota de entrega']);
 const bancos = () => cab('bancos', 'Bancos y seguros', 6,
   ['extracto', 'cuenta corriente', 'transferencia', 'prestamo', 'poliza', 'recibo', 'domiciliacion', 'aseguradora']);
 
@@ -87,7 +91,7 @@ export const SECTORS: Record<Sector, { name: string; labels: Labels; cabinets: C
     cabinets: [facturas(), contratos(), rrhh(), impuestos(), bancos(), correspondencia(), otros()],
   },
   inmobiliaria: {
-    name: 'Inmobiliaria o administración de fincas',
+    name: 'Inmobiliaria',
     labels: { matter: 'Inmueble', matters: 'Inmuebles', client: 'Propietario', example: 'MAYOR-12-3B', show: true },
     cabinets: [
       cab('operaciones', 'Compraventas y arras', 10, ['arras', 'compraventa', 'precio de venta', 'reserva', 'comprador', 'vendedor']),
@@ -121,6 +125,116 @@ export const SECTORS: Record<Sector, { name: string; labels: Labels; cabinets: C
       cab('consentimientos', 'Consentimientos', 5, ['consentimiento informado', 'autorizo', 'riesgos', 'revocacion'], { ai_excluded: true }),
       cab('mutuas', 'Mutuas y aseguradoras', 6, ['mutua', 'aseguradora', 'autorizacion', 'volante', 'poliza']),
       facturas(), cab('proveedores', 'Proveedores', 6, ['pedido', 'material sanitario', 'albaran', 'suministro']), otros(),
+    ],
+  },
+  fincas: {
+    name: 'Administración de fincas',
+    labels: { matter: 'Comunidad', matters: 'Comunidades', client: 'Presidente', example: 'CP-MAYOR-12', show: true },
+    cabinets: [
+      // Los libros de actas se conservan siempre.
+      cab('actas', 'Actas y juntas', null, ['acta', 'junta ordinaria', 'junta extraordinaria', 'orden del dia', 'convocatoria', 'acuerdos', 'libro de actas']),
+      cab('cuotas', 'Cuotas y recibos', 6, ['cuota', 'recibo', 'coeficiente', 'cuota ordinaria', 'remesa', 'domiciliacion']),
+      cab('presupuestos', 'Presupuestos y derramas', 6, ['presupuesto anual', 'derrama', 'fondo de reserva', 'liquidacion', 'cuentas de la comunidad']),
+      cab('morosidad', 'Morosidad y reclamaciones', 6, ['moroso', 'deuda', 'reclamacion de cantidad', 'monitorio', 'requerimiento de pago', 'certificado de deuda']),
+      cab('mantenimiento', 'Mantenimiento e inspecciones', 10, ['ascensor', 'contrato de mantenimiento', 'ite', 'iee', 'revision', 'extintores', 'caldera', 'inspeccion tecnica']),
+      cab('seguros', 'Seguros y siniestros', 6, ['poliza', 'siniestro', 'aseguradora', 'parte', 'peritacion', 'daños por agua']),
+      facturas(), correspondencia(), otros(),
+    ],
+  },
+  residencia: {
+    name: 'Residencia o centro de mayores',
+    labels: { matter: 'Residente', matters: 'Residentes', client: 'Familiar de referencia', example: 'RES-0042', show: true },
+    cabinets: [
+      cab('expedientes', 'Expedientes de residentes', 5, ['contrato de ingreso', 'ingreso', 'valoracion', 'grado de dependencia', 'documento de identidad', 'tarjeta sanitaria'], { ai_excluded: true }),
+      cab('informes', 'Informes médicos y de enfermería', 5, ['informe medico', 'medicacion', 'pauta', 'enfermeria', 'plan de cuidados', 'diagnostico'], { ai_excluded: true }),
+      cab('consentimientos', 'Consentimientos y autorizaciones', 5, ['consentimiento', 'autorizo', 'tutor', 'representante legal', 'sujeciones'], { ai_excluded: true }),
+      cab('dependencia', 'Dependencia y plazas concertadas', 6, ['ley de dependencia', 'programa individual de atencion', 'prestacion', 'servicios sociales', 'plaza concertada', 'copago']),
+      cab('inspeccion', 'Inspección y licencias', 10, ['inspeccion', 'acreditacion', 'autorizacion de funcionamiento', 'consejeria', 'acta de inspeccion']),
+      rrhh(), facturas(), proveedores(), otros(),
+    ],
+  },
+  colegio: {
+    name: 'Colegio o centro educativo',
+    labels: { matter: 'Alumno', matters: 'Alumnos', client: 'Familia', example: 'AL-2026-0123', show: true },
+    cabinets: [
+      cab('secretaria', 'Secretaría y matrícula', 6, ['matricula', 'solicitud de admision', 'inscripcion', 'libro de familia', 'empadronamiento', 'reserva de plaza'], { ai_excluded: true }),
+      // El expediente académico y las actas se conservan siempre.
+      cab('expedientes', 'Expedientes académicos', null, ['expediente academico', 'historial academico', 'boletin de notas', 'calificaciones', 'informe de evaluacion', 'traslado de expediente'], {
+        ai_excluded: true,
+        children: [
+          cab('actas', 'Actas de evaluación', null, ['acta de evaluacion', 'sesion de evaluacion', 'calificaciones finales', 'promocion', 'titulacion'], { ai_excluded: true }),
+        ],
+      }),
+      cab('autorizaciones', 'Autorizaciones de familias', 4, ['autorizacion', 'autorizo', 'excursion', 'salida', 'derechos de imagen', 'padre, madre o tutor'], { ai_excluded: true }),
+      cab('becas', 'Becas y ayudas', 6, ['beca', 'ayuda', 'comedor', 'libros de texto', 'resolucion de concesion', 'bonificacion']),
+      cab('actividades', 'Comedor y actividades', 4, ['comedor escolar', 'menu', 'extraescolar', 'actividad', 'transporte escolar', 'cuota mensual']),
+      cab('administracion', 'Inspección y administración', 10, ['consejeria de educacion', 'inspeccion educativa', 'programacion general anual', 'memoria anual', 'circular', 'consejo escolar']),
+      rrhh(), facturas(), correspondencia(), otros(),
+    ],
+  },
+  academia: {
+    name: 'Academia o centro de formación',
+    labels: { matter: 'Curso', matters: 'Cursos', client: 'Empresa o alumno', example: 'CUR-2026-08', show: true },
+    cabinets: [
+      cab('inscripciones', 'Inscripciones de alumnos', 5, ['inscripcion', 'matricula', 'ficha del alumno', 'datos personales', 'forma de pago'], { ai_excluded: true }),
+      cab('diplomas', 'Diplomas y certificados', null, ['diploma', 'certificado de aprovechamiento', 'certificado de asistencia', 'horas lectivas', 'calificacion']),
+      cab('bonificada', 'Formación bonificada', 6, ['fundae', 'formacion programada', 'bonificacion', 'credito de formacion', 'comunicacion de inicio', 'rlt']),
+      cab('asistencia', 'Control de asistencia', 5, ['hoja de firmas', 'asistencia', 'control horario', 'sesion', 'firma del alumno']),
+      contratos(), facturas(), rrhh(), otros(),
+    ],
+  },
+  taller: {
+    name: 'Taller mecánico',
+    labels: { matter: 'Vehículo', matters: 'Vehículos', client: 'Cliente', example: '1234-ABC', show: true },
+    cabinets: [
+      cab('ordenes', 'Órdenes de reparación', 5, ['orden de reparacion', 'resguardo de deposito', 'matricula', 'kilometros', 'averia', 'bastidor']),
+      cab('presupuestos', 'Presupuestos', 5, ['presupuesto', 'mano de obra', 'recambios', 'horas de trabajo', 'aceptacion del presupuesto']),
+      cab('garantias', 'Garantías', 3, ['garantia', 'pieza sustituida', 'reclamacion', 'defecto']),
+      cab('itv', 'ITV y documentación de vehículos', 4, ['itv', 'ficha tecnica', 'permiso de circulacion', 'inspeccion tecnica de vehiculos']),
+      facturas(), cab('recambios', 'Proveedores de recambios', 6, ['albaran', 'recambios', 'pedido', 'referencia', 'neumaticos']),
+      rrhh(), otros(),
+    ],
+  },
+  transporte: {
+    name: 'Transporte y logística',
+    labels: { matter: 'Vehículo', matters: 'Flota', client: 'Cliente', example: '1234-ABC', show: true },
+    cabinets: [
+      cab('portes', 'Albaranes y cartas de porte', 6, ['cmr', 'carta de porte', 'albaran', 'remitente', 'destinatario', 'mercancia', 'conforme']),
+      cab('vehiculos', 'Vehículos', 6, ['itv', 'tarjeta de transporte', 'ficha tecnica', 'permiso de circulacion', 'tacografo', 'leasing']),
+      cab('conductores', 'Conductores', 5, ['permiso de conducir', 'cap', 'tarjeta de conductor', 'descansos', 'formacion'], { ai_excluded: true }),
+      cab('seguros', 'Seguros y siniestros', 6, ['poliza', 'siniestro', 'parte amistoso', 'aseguradora', 'mercancia asegurada']),
+      cab('sanciones', 'Multas y sanciones', 5, ['sancion', 'denuncia', 'multa', 'dgt', 'expediente sancionador', 'pliego de descargos']),
+      facturas(), impuestos(), rrhh(), otros(),
+    ],
+  },
+  hosteleria: {
+    name: 'Hostelería y restauración',
+    labels: { matter: 'Evento', matters: 'Eventos', client: 'Cliente', example: 'EV-2026-15', show: false },
+    cabinets: [
+      cab('sanidad', 'Sanidad y APPCC', 4, ['appcc', 'alergenos', 'registro de temperaturas', 'control de plagas', 'desinsectacion', 'manipulador de alimentos', 'inspeccion sanitaria']),
+      cab('licencias', 'Licencias y permisos', 10, ['licencia de actividad', 'terraza', 'aforo', 'ayuntamiento', 'declaracion responsable']),
+      cab('eventos', 'Reservas y eventos', 3, ['reserva', 'evento', 'menu', 'comensales', 'señal', 'banquete']),
+      facturas(), proveedores(), rrhh(), impuestos(), bancos(), otros(),
+    ],
+  },
+  comercio: {
+    name: 'Comercio o tienda',
+    labels: { matter: 'Pedido', matters: 'Pedidos', client: 'Cliente', example: 'PED-2026-031', show: false },
+    cabinets: [
+      cab('caja', 'Tickets y cierres de caja', 6, ['cierre de caja', 'arqueo', 'ticket', 'tpv', 'datafono', 'z de caja']),
+      cab('devoluciones', 'Devoluciones y garantías', 3, ['devolucion', 'garantia', 'reembolso', 'cambio', 'hoja de reclamaciones']),
+      facturas(), proveedores(), rrhh(), impuestos(), bancos(), otros(),
+    ],
+  },
+  asociacion: {
+    name: 'Asociación, fundación u ONG',
+    labels: { matter: 'Proyecto', matters: 'Proyectos', client: 'Financiador', example: 'PR-2026-03', show: true },
+    cabinets: [
+      cab('actas', 'Actas, estatutos y libros', null, ['acta', 'asamblea general', 'junta directiva', 'estatutos', 'libro de socios', 'registro de asociaciones']),
+      cab('socios', 'Socios y donantes', 6, ['alta de socio', 'cuota de socio', 'donacion', 'certificado de donacion', 'modelo 182', 'baja de socio']),
+      cab('subvenciones', 'Subvenciones', 10, ['subvencion', 'convocatoria', 'resolucion de concesion', 'justificacion', 'memoria economica', 'bases reguladoras']),
+      cab('voluntariado', 'Voluntariado', 5, ['voluntario', 'acuerdo de incorporacion', 'seguro de voluntariado', 'certificado de voluntariado'], { ai_excluded: true }),
+      facturas(), bancos(), impuestos(), correspondencia(), otros(),
     ],
   },
 };
