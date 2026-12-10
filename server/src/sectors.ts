@@ -19,7 +19,7 @@ export interface Labels {
 export interface CabinetSeed {
   slug: string;
   name: string;
-  retention_years: number;
+  retention_years: number | null; // null = indefinido
   ai_excluded: boolean;
   keywords: string[];
   children?: CabinetSeed[];

@@ -157,7 +157,7 @@ export const documentRoutes = (deps: AppDeps): FastifyPluginAsync => async (app)
   app.post('/documents/move', async (req) => {
     const u = requireRole(req, 'editor');
     const b = z.object({ ids: z.array(z.string().uuid()).min(1).max(1000), cabinetId: z.string().uuid().nullable() }).parse(req.body);
-    let cabinet: { id: string; name: string; retention_years: number } | undefined;
+    let cabinet: { id: string; name: string; retention_years: number | null } | undefined;
     if (b.cabinetId) {
       cabinet = (await db.query('SELECT id, name, retention_years FROM cabinets WHERE id = $1 AND org_id = $2', [b.cabinetId, u.orgId])).rows[0];
       if (!cabinet) throw badRequest('Archivador no válido');
@@ -212,7 +212,7 @@ export const documentRoutes = (deps: AppDeps): FastifyPluginAsync => async (app)
     const b = Patch.parse(req.body);
     const d = await getVisible(u, id);
     await checkMatter(u, b.matterId);
-    let cabinet: { id: string; name: string; retention_years: number } | undefined;
+    let cabinet: { id: string; name: string; retention_years: number | null } | undefined;
     if (b.cabinetId) {
       cabinet = (await db.query('SELECT id, name, retention_years FROM cabinets WHERE id = $1 AND org_id = $2', [b.cabinetId, u.orgId])).rows[0];
       if (!cabinet) throw badRequest('Archivador no válido');
@@ -336,7 +336,7 @@ export const documentRoutes = (deps: AppDeps): FastifyPluginAsync => async (app)
     const b = z.object({ reason: z.string().trim().min(3).max(500), force: z.boolean().default(false) }).parse(req.body ?? {});
     const d = await getVisible(u, id);
     const retained = d.retain_until && new Date(d.retain_until) > new Date();
-    if (retained && !b.force) throw new HttpError(409, `Debe conservarse hasta ${new Date(d.retain_until).toISOString().slice(0, 10)}. Confirma para borrarlo de todos modos.`);
+    if (retained && !b.force) throw new HttpError(409, `Debe conservarse hasta el ${new Date(d.retain_until).toISOString().slice(0, 10).split('-').reverse().join('/')}. Si aun así quieres borrarlo, pulsa «Borrar igualmente».`);
     await tx(db, async c => {
       await c.query('UPDATE documents SET deleted_at = now() WHERE id = $1', [id]);
       await audit(c, { orgId: u.orgId, userId: u.id, action: 'documento.borrar', targetType: 'documento', targetId: id,

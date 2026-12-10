@@ -27,6 +27,7 @@ export function DocumentPanel({ id, session, cabinets, matters, onClose, onChang
   const [title, setTitle] = useState('');
   const [fields, setFields] = useState({ fecha: '', importe: '', numero: '', emisor: '' });
   const [comment, setComment] = useState('');
+  const [del, setDel] = useState<{ reason: string; retained: string } | null>(null);
   const versionInput = useRef<HTMLInputElement>(null);
   const canEdit = session.user.role !== 'lector';
   const isAdmin = session.user.role === 'admin';
@@ -86,7 +87,7 @@ export function DocumentPanel({ id, session, cabinets, matters, onClose, onChang
         )}
         {d.cabinet_id && <p className="muted small">
           {d.classified_by === 'manual' ? 'Archivado a mano' : `${d.classified_by === 'ai' ? 'Clasificado con IA' : 'Clasificado por reglas'} · ${Math.round((d.confidence ?? 0) * 100)} %`}
-          {d.retain_until && ` · Conservar hasta ${fmtDate(d.retain_until)}`}
+          {d.retain_until ? ` · Conservar hasta ${fmtDate(d.retain_until)}` : cabinets.find(c => c.id === d.cabinet_id)?.retention_years === null && ' · Se conserva siempre'}
         </p>}
       </section>
 
@@ -154,19 +155,30 @@ export function DocumentPanel({ id, session, cabinets, matters, onClose, onChang
       </section>
 
       {isAdmin && <section>
-        <button className="danger" onClick={() => {
-          const reason = prompt('Motivo del borrado (queda en el registro de auditoría):');
-          if (!reason) return;
-          run(async () => {
-            try { await api.send('DELETE', `/api/documents/${id}`, { reason }); }
-            catch (e) {
-              if ((e as { status?: number }).status !== 409) throw e;
-              if (!confirm(`${(e as Error).message}\n\n¿Borrar igualmente?`)) return;
-              await api.send('DELETE', `/api/documents/${id}`, { reason, force: true });
-            }
-            onClose();
-          });
-        }}>Borrar documento</button>
+        {!del ? <button className="danger" onClick={() => setDel({ reason: '', retained: '' })}>Borrar documento</button> : (
+          <form className="delete-box" onSubmit={e => {
+            e.preventDefault();
+            const force = !!del.retained;
+            run(async () => {
+              try { await api.send('DELETE', `/api/documents/${id}`, { reason: del.reason, force }); }
+              catch (err) {
+                if ((err as { status?: number }).status !== 409) throw err;
+                setDel({ ...del, retained: (err as Error).message });
+                return;
+              }
+              onClose();
+            });
+          }}>
+            <label>Motivo del borrado (queda en el registro)
+              <input autoFocus required minLength={3} value={del.reason} onChange={e => setDel({ ...del, reason: e.target.value })} placeholder="Por ejemplo: duplicado, escaneo erróneo…" />
+            </label>
+            {del.retained && <p className="error small">{del.retained}</p>}
+            <div className="row">
+              <button type="submit" className="danger">{del.retained ? 'Borrar igualmente' : 'Borrar'}</button>
+              <button type="button" onClick={() => setDel(null)}>Cancelar</button>
+            </div>
+          </form>
+        )}
       </section>}
     </aside>
   );

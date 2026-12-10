@@ -32,7 +32,7 @@ export type Status = 'borrador' | 'revision' | 'aprobado' | 'rechazado';
 export interface User { id: string; orgId: string; email: string; name: string; role: Role }
 export interface Labels { matter: string; matters: string; client: string; example: string; show: boolean }
 export interface Org { id: string; name: string; sector: string; labels: Labels; ai_mode: 'rules' | 'mixed'; ai_threshold: number; tax_id: string; ai_available: boolean; edition: 'cloud' | 'personal' }
-export interface Cabinet { id: string; slug: string; name: string; retention_years: number; ai_excluded: boolean; keywords: string[]; count: number; parent_id: string | null }
+export interface Cabinet { id: string; slug: string; name: string; retention_years: number | null; ai_excluded: boolean; keywords: string[]; count: number; parent_id: string | null }
 export interface Matter { id: string; reference: string; title: string; client_name: string; restricted: boolean; ai_excluded: boolean; closed: boolean; count: number; members: string[] }
 export interface Fields { fecha?: string; importe?: number; nif?: string[]; numero?: string; emisor?: string }
 export interface DocRow {

@@ -80,7 +80,7 @@ function OrgTab({ session, onChanged }: { session: Session; onChanged: () => voi
 }
 
 function CabinetsTab({ cabinets, personal, onChanged }: { cabinets: Folder[]; personal: boolean; onChanged: () => void }) {
-  const blank = { id: '', name: '', retention_years: 6, ai_excluded: false, keywords: '', parent_id: '' };
+  const blank = { id: '', name: '', retention_years: 6 as number | null, ai_excluded: false, keywords: '', parent_id: '' };
   const [edit, setEdit] = useState<typeof blank | null>(null);
   const [del, setDel] = useState<{ folder: Folder; moveTo: string } | null>(null);
   const [sugg, setSugg] = useState<{ documents: number; suggestions: Array<{ keyword: string; docs: number; total: number }> } | null>(null);
@@ -128,7 +128,7 @@ function CabinetsTab({ cabinets, personal, onChanged }: { cabinets: Folder[]; pe
         <tbody>{cabinets.map(c => (
           <tr key={c.id}>
             <td className="indent" style={{ paddingLeft: 12 + c.depth * 18 }}>{c.depth > 0 && <span className="muted">└ </span>}{c.name} <small className="muted">{c.count}</small></td>
-            <td>{c.retention_years} años</td>
+            <td>{c.retention_years === null ? 'Siempre' : `${c.retention_years} años`}</td>
             {!personal && <td>{c.ai_excluded ? <span className="badge rechazado">Excluido</span> : 'Permitida'}</td>}
             <td className="small">{c.keywords.join(', ') || <span className="muted">—</span>}</td>
             <td style={{ whiteSpace: 'nowrap' }}>
@@ -147,7 +147,11 @@ function CabinetsTab({ cabinets, personal, onChanged }: { cabinets: Folder[]; pe
             {cabinets.filter(c => !excluded.has(c.id) && c.depth < 3).map(c => <option key={c.id} value={c.id}>{c.path}</option>)}
           </select>
         </label>
-        <label>Años de conservación<input type="number" min={0} max={100} value={edit.retention_years} onChange={e => setEdit({ ...edit, retention_years: Number(e.target.value) })} /></label>
+        <div className="row tight">
+          <label>Años de conservación<input type="number" min={0} max={100} disabled={edit.retention_years === null} value={edit.retention_years ?? ''} onChange={e => setEdit({ ...edit, retention_years: Number(e.target.value) })} /></label>
+          <label className="check"><input type="checkbox" checked={edit.retention_years === null} onChange={e => setEdit({ ...edit, retention_years: e.target.checked ? null : 6 })} /> Indefinido (para siempre)</label>
+        </div>
+        {edit.retention_years === null && <p className="muted small">Sus documentos no aparecerán nunca en «Plazo de conservación cumplido». Docunex nunca borra nada por su cuenta, tenga el plazo que tenga.</p>}
         {!personal && <label className="check"><input type="checkbox" checked={edit.ai_excluded} onChange={e => setEdit({ ...edit, ai_excluded: e.target.checked })} /> Excluido de la IA: lo que parezca de este archivador nunca se envía a Claude</label>}
         <label>Palabras clave, separadas por comas<textarea rows={3} value={edit.keywords} onChange={e => setEdit({ ...edit, keywords: e.target.value })} /></label>
         {edit.id && <div>

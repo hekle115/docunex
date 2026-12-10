@@ -250,6 +250,30 @@ describe('carpetas y tipos de organización', () => {
   });
 });
 
+describe('plazo de conservación', () => {
+  it('«Indefinido» se aplica también a los documentos que ya están en el archivador', async () => {
+    const c = await signup(app, 'empresa', 'siempre@empresa.test');
+    const arch = (await c.req('POST', '/api/cabinets', { name: 'Escrituras', retention_years: 2, ai_excluded: false, keywords: [] })).body.id;
+    const up = await c.upload(`/api/documents?cabinet=${arch}`, [{ name: 'e.txt', content: 'Escritura de compraventa otorgada el 15/03/2019 ante notario.' }]);
+    const id = up.body.results[0].id;
+    expect((await c.req('GET', '/api/documents?expired=1')).body.total).toBe(1);
+    const patch = { name: 'Escrituras', ai_excluded: false, keywords: [], parent_id: null };
+    expect((await c.req('PATCH', `/api/cabinets/${arch}`, { ...patch, retention_years: null })).status).toBe(200);
+    const cab = (await c.req('GET', '/api/cabinets')).body.cabinets.find((x: { id: string }) => x.id === arch);
+    expect(cab.retention_years).toBeNull();
+    expect((await c.req('GET', `/api/documents/${id}`)).body.document.retain_until).toBeNull();
+    expect((await c.req('GET', '/api/documents?expired=1')).body.total).toBe(0);
+    // Con plazo, vuelve a calcularse; y lo nuevo que entre tampoco caduca si es indefinido.
+    await c.req('PATCH', `/api/cabinets/${arch}`, { ...patch, retention_years: 30 });
+    expect((await c.req('GET', `/api/documents/${id}`)).body.document.retain_until).toMatch(/^2049-03-15/);
+    await c.req('PATCH', `/api/cabinets/${arch}`, { ...patch, retention_years: null });
+    const otro = await c.upload(`/api/documents?cabinet=${arch}`, [{ name: 'f.txt', content: 'Otra escritura del 01/02/2018.' }]);
+    expect((await c.req('GET', `/api/documents/${otro.body.results[0].id}`)).body.document.retain_until).toBeNull();
+    // Se puede borrar sin aviso de plazo.
+    expect((await c.req('DELETE', `/api/documents/${id}`, { reason: 'prueba' })).status).toBe(200);
+  });
+});
+
 describe('meter documentos en una carpeta', () => {
   it('se sube directamente dentro de una carpeta, sin clasificar', async () => {
     const c = await signup(app, 'empresa', 'subir@empresa.test');

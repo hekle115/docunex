@@ -24,7 +24,7 @@ const OrgPatch = z.object({
 });
 const CabinetBody = z.object({
   name: z.string().trim().min(1).max(80),
-  retention_years: z.number().int().min(0).max(100),
+  retention_years: z.number().int().min(0).max(100).nullable(), // null = indefinido
   ai_excluded: z.boolean(),
   keywords: z.array(z.string().trim().min(2).max(60)).max(100),
   parent_id: z.string().uuid().nullable().default(null),
@@ -103,6 +103,12 @@ export const adminRoutes = (deps: AppDeps): FastifyPluginAsync => async (app) =>
     const r = await db.query('UPDATE cabinets SET name=$3, retention_years=$4, ai_excluded=$5, keywords=$6, parent_id=$7 WHERE id=$1 AND org_id=$2',
       [id, u.orgId, b.name, b.retention_years, b.ai_excluded, b.keywords, b.parent_id]);
     if (!r.rowCount) throw notFound('Archivador');
+    // Si cambia el plazo, se recalcula en los documentos que ya están en el archivador.
+    await db.query(
+      `UPDATE documents SET retain_until = CASE WHEN $3::int IS NULL THEN NULL ELSE (coalesce(doc_date, created_at::date) + make_interval(years => $3::int))::date END
+       WHERE cabinet_id = $1 AND org_id = $2 AND deleted_at IS NULL AND retain_until IS DISTINCT FROM
+             CASE WHEN $3::int IS NULL THEN NULL ELSE (coalesce(doc_date, created_at::date) + make_interval(years => $3::int))::date END`,
+      [id, u.orgId, b.retention_years]);
     await audit(db, { orgId: u.orgId, userId: u.id, action: 'archivador.cambiar', targetType: 'archivador', targetId: id, detail: b, ip: req.ip });
     return { ok: true };
   });
@@ -134,7 +140,7 @@ export const adminRoutes = (deps: AppDeps): FastifyPluginAsync => async (app) =>
     if (!cab) throw notFound('Archivador');
     const docs = (await db.query('SELECT count(*)::int AS n FROM documents WHERE cabinet_id = $1', [id])).rows[0].n as number;
     if (docs > 0 && !moveTo) throw new HttpError(409, `El archivador tiene ${docs} documento(s): indica adónde moverlos`);
-    let target: { id: string; name: string; retention_years: number } | null = null;
+    let target: { id: string; name: string; retention_years: number | null } | null = null;
     if (moveTo && moveTo !== 'inbox') {
       if (moveTo === id) throw badRequest('Elige otro archivador de destino');
       target = (await db.query('SELECT id, name, retention_years FROM cabinets WHERE id = $1 AND org_id = $2', [moveTo, u.orgId])).rows[0];
