@@ -5,7 +5,9 @@ import type { Db, DbClient, QueryResult } from './db.js';
  * PostgreSQL integrado (PGlite) para la edición de escritorio: sin servidor ni instalación.
  * PGlite tiene una sola conexión, así que un cerrojo hace que cada transacción vaya entera, sin mezclarse.
  */
-export async function createPglite(dataDir?: string, loadDataDir?: Blob): Promise<Db & { pg: PGlite }> {
+export type PgliteDb = Db & { pg: PGlite; dump(): Promise<Blob> };
+
+export async function createPglite(dataDir?: string, loadDataDir?: Blob): Promise<PgliteDb> {
   const pgl = await PGlite.create({
     dataDir,
     loadDataDir,
@@ -43,6 +45,10 @@ export async function createPglite(dataDir?: string, loadDataDir?: Blob): Promis
       const release = await lock();
       let done = false;
       return { query: run, release: () => { if (!done) { done = true; release(); } } };
+    },
+    async dump() {
+      const release = await lock();
+      try { return await pgl.dumpDataDir('gzip'); } finally { release(); }
     },
     async end() { await pgl.close(); },
   };

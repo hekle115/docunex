@@ -4,6 +4,7 @@ import { tx } from './db.js';
 import { audit } from './audit.js';
 import type { Storage } from './storage.js';
 import type { AiClassifier } from './classify/ai.js';
+import type { OcrEngine } from './ocr.js';
 import { extractFields, normalizeNif } from './classify/fields.js';
 import { maskPII } from './classify/mask.js';
 import { classifyByRules, type CabinetRule } from './classify/rules.js';
@@ -13,6 +14,7 @@ export interface IngestDeps {
   db: Db;
   storage: Storage;
   ai: AiClassifier | null;
+  ocr: OcrEngine | null;
   aiMaxChars: number;
 }
 export interface IngestInput {
@@ -40,7 +42,7 @@ export async function ingestFile(deps: IngestDeps, input: IngestInput): Promise<
   if (dup.rowCount) return { status: 'duplicate', id: dup.rows[0].id };
 
   const mime = sniffMime(input.data, input.mime, input.filename);
-  const text = await extractText(input.data, mime, input.filename);
+  const text = await extractText(input.data, mime, input.filename, { ocr: deps.ocr });
   const fields = extractFields(text);
 
   const org = (await db.query('SELECT ai_mode, ai_threshold, tax_id FROM orgs WHERE id = $1', [input.orgId])).rows[0];

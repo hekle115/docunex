@@ -136,7 +136,7 @@ export const documentRoutes = (deps: AppDeps): FastifyPluginAsync => async (app)
       if (!data.length) continue;
       try {
         const res = await ingestFile(
-          { db, storage: deps.storage, ai: deps.ai, aiMaxChars: deps.aiMaxChars },
+          { db, storage: deps.storage, ai: deps.ai, ocr: deps.ocr, aiMaxChars: deps.aiMaxChars },
           { orgId: u.orgId, userId: u.id, filename: part.filename || 'documento', mime: part.mimetype, data, source: 'upload', ip: req.ip });
         results.push({ filename: part.filename, ...res });
       } catch (e) {
@@ -244,7 +244,7 @@ export const documentRoutes = (deps: AppDeps): FastifyPluginAsync => async (app)
     const data = await part.toBuffer();
     const mime = sniffMime(data, part.mimetype, part.filename);
     const sha256 = createHash('sha256').update(data).digest('hex');
-    const text = await extractText(data, mime, part.filename);
+    const text = await extractText(data, mime, part.filename, { ocr: deps.ocr });
     const key = await deps.storage.put(u.orgId, data);
     const version = d.current_version + 1;
     await tx(db, async c => {

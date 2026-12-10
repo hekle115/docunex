@@ -5,14 +5,14 @@ import { createPool, type Db } from './db.js';
 
 const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../migrations');
 
-export async function runMigrations(pool: Db): Promise<string[]> {
+export async function runMigrations(pool: Db, migrationsDir = dir): Promise<string[]> {
   await pool.query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
   const done = new Set((await pool.query('SELECT name FROM schema_migrations')).rows.map(r => r.name));
-  const files = (await readdir(dir)).filter(f => f.endsWith('.sql')).sort();
+  const files = (await readdir(migrationsDir)).filter(f => f.endsWith('.sql')).sort();
   const applied: string[] = [];
   for (const f of files) {
     if (done.has(f)) continue;
-    const sql = await readFile(path.join(dir, f), 'utf8');
+    const sql = await readFile(path.join(migrationsDir, f), 'utf8');
     const c = await pool.connect();
     try {
       await c.query('BEGIN');

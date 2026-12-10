@@ -7,16 +7,19 @@ import { ZodError } from 'zod';
 import type { Db } from './db.js';
 import type { Storage } from './storage.js';
 import type { AiClassifier } from './classify/ai.js';
+import type { OcrEngine } from './ocr.js';
 import { COOKIE, loadSession } from './auth.js';
 import { HttpError } from './errors.js';
 import { authRoutes } from './routes/auth.js';
 import { adminRoutes } from './routes/admin.js';
 import { documentRoutes } from './routes/documents.js';
+import { personalRoutes, type Personal } from './personal.js';
 
 export interface AppDeps {
   db: Db;
   storage: Storage;
   ai: AiClassifier | null;
+  ocr: OcrEngine | null;
   cookieSecure: boolean;
   sessionDays: number;
   maxUploadBytes: number;
@@ -24,6 +27,8 @@ export interface AppDeps {
   signupOpen: boolean;
   webDir?: string;
   logger?: boolean;
+  /** Edición personal de escritorio: un usuario, carpeta caliente y copias. */
+  personal?: Personal;
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
@@ -34,6 +39,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Protección CSRF: toda petición que cambia datos debe llevar la cabecera X-Legajo,
   // que un formulario de otro sitio no puede enviar.
   app.addHook('onRequest', async (req) => {
+    // En el escritorio solo se aceptan peticiones dirigidas a este equipo (evita el «DNS rebinding»).
+    if (deps.personal && !/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host ?? '')) throw new HttpError(403, 'Acceso no permitido');
     if (req.url.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers['x-legajo'] !== '1') {
       throw new HttpError(403, 'Falta la cabecera X-Legajo');
     }
@@ -62,6 +69,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(authRoutes(deps), { prefix: '/api' });
   await app.register(adminRoutes(deps), { prefix: '/api' });
   await app.register(documentRoutes(deps), { prefix: '/api' });
+  if (deps.personal) await app.register(personalRoutes(deps.db, deps.personal, { secure: deps.cookieSecure, days: deps.sessionDays }), { prefix: '/api' });
+  else app.get('/api/edition', async () => ({ edition: 'cloud', needsSetup: false }));
   app.get('/api/health', async () => ({ ok: true }));
 
   if (deps.webDir && existsSync(deps.webDir)) {

@@ -40,3 +40,22 @@ export class EncryptedDiskStorage implements Storage {
     return path.join(this.dir, key);
   }
 }
+
+/** Disco local sin cifrar: edición personal, donde los datos ya están en el propio equipo (mejor BitLocker). */
+export class DiskStorage implements Storage {
+  constructor(private dir: string) {}
+  async put(orgId: string, data: Buffer): Promise<string> {
+    const key = `${orgId}/${randomUUID()}`;
+    const file = this.file(key);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, data);
+    return key;
+  }
+  async get(key: string): Promise<Buffer> {
+    return readFile(this.file(key));
+  }
+  private file(key: string): string {
+    if (!/^[0-9a-f-]{36}\/[0-9a-f-]{36}$/.test(key)) throw new Error('Clave de almacenamiento no válida');
+    return path.join(this.dir, key);
+  }
+}

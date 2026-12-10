@@ -16,8 +16,11 @@
     "@fastify/cookie": "^11.1.5",
     "@fastify/multipart": "^10.1.9",
     "@fastify/static": "^11.0.0",
+    "@napi-rs/canvas": "^1.2.1",
+    "@tesseract.js-data/spa": "^1.0.0",
     "fastify": "^5.12.8",
     "pg": "^8.23.1",
+    "tesseract.js": "^7.0.0",
     "unpdf": "^3.0.0",
     "zod": "^4.6.7"
   },

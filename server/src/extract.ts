@@ -1,20 +1,41 @@
-/** Extrae el texto de un archivo. Sin OCR en esta versión: un escaneo sin texto devuelve ''. */
-export async function extractText(data: Buffer, mime: string, filename: string): Promise<string> {
+import type { OcrEngine } from './ocr.js';
+
+export interface ExtractOptions {
+  ocr?: OcrEngine | null;
+  /** Páginas como máximo a las que se aplica OCR. */
+  ocrMaxPages?: number;
+}
+
+/** Extrae el texto de un archivo. Si es un escaneo y hay OCR, lo reconoce. */
+export async function extractText(data: Buffer, mime: string, filename: string, opts: ExtractOptions = {}): Promise<string> {
   const lower = filename.toLowerCase();
   try {
-    if (mime === 'application/pdf' || lower.endsWith('.pdf')) {
-      const { extractText: pdfText, getDocumentProxy } = await import('unpdf');
-      const pdf = await getDocumentProxy(new Uint8Array(data));
-      const { text } = await pdfText(pdf, { mergePages: true });
-      return clean(text);
-    }
-    if (mime.startsWith('text/') || /\.(txt|csv|md|eml)$/.test(lower)) {
-      return clean(data.toString('utf8'));
-    }
-  } catch {
+    if (mime === 'application/pdf' || lower.endsWith('.pdf')) return clean(await pdfText(data, opts));
+    if (mime.startsWith('text/') || /\.(txt|csv|md|eml)$/.test(lower)) return clean(data.toString('utf8'));
+    if ((mime === 'image/jpeg' || mime === 'image/png') && opts.ocr) return clean(await opts.ocr.image(data));
+  } catch (e) {
+    if (process.env.LEGAJO_DEBUG) console.error('[extract]', e);
     return '';
   }
   return '';
+}
+
+async function pdfText(data: Buffer, opts: ExtractOptions): Promise<string> {
+  const { extractText: getText, getDocumentProxy, renderPageAsImage } = await import('unpdf');
+  const pdf = await getDocumentProxy(new Uint8Array(data));
+  const { text } = await getText(pdf, { mergePages: false });
+  const pages = text as string[];
+  if (!opts.ocr) return pages.join('\n\n');
+  // Las páginas casi sin texto son imágenes (escaneos de la copiadora): se reconocen con OCR.
+  const max = opts.ocrMaxPages ?? 30;
+  let done = 0;
+  for (let i = 0; i < pages.length && done < max; i++) {
+    if (pages[i].replace(/\s/g, '').length >= 20) continue;
+    const png = await renderPageAsImage(pdf, i + 1, { canvasImport: () => import('@napi-rs/canvas'), scale: 3 });
+    pages[i] = await opts.ocr.image(png);
+    done++;
+  }
+  return pages.join('\n\n');
 }
 
 function clean(s: string): string {

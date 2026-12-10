@@ -6,6 +6,7 @@ import { createPool } from './db.js';
 import { runMigrations } from './migrate.js';
 import { EncryptedDiskStorage } from './storage.js';
 import { createClaudeClassifier } from './classify/ai.js';
+import { createTesseract } from './ocr.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const db = createPool(config.databaseUrl);
@@ -14,6 +15,7 @@ const app = await buildApp({
   db,
   storage: new EncryptedDiskStorage(config.storageDir, config.storageKey),
   ai: config.ai.enabled ? createClaudeClassifier(config.ai.model) : null,
+  ocr: process.env.LEGAJO_OCR === 'false' ? null : createTesseract(),
   cookieSecure: config.cookieSecure,
   sessionDays: config.sessionDays,
   maxUploadBytes: config.maxUploadBytes,
