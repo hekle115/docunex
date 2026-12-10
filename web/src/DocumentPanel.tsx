@@ -25,7 +25,7 @@ export function DocumentPanel({ id, session, cabinets, matters, onClose, onChang
   const [data, setData] = useState<DocDetail | null>(null);
   const [error, setError] = useState('');
   const [title, setTitle] = useState('');
-  const [fields, setFields] = useState({ fecha: '', importe: '', numero: '', emisor: '' });
+  const [fields, setFields] = useState({ fecha: '', importe: '', base: '', iva: '', irpf: '', numero: '', emisor: '' });
   const [comment, setComment] = useState('');
   const [del, setDel] = useState<{ reason: string; retained: string } | null>(null);
   const versionInput = useRef<HTMLInputElement>(null);
@@ -37,7 +37,8 @@ export function DocumentPanel({ id, session, cabinets, matters, onClose, onChang
       const r = await api.get<DocDetail>(`/api/documents/${id}`);
       setData(r); setTitle(r.document.title); setError('');
       const f = r.document.fields;
-      setFields({ fecha: f.fecha ?? '', importe: f.importe?.toString() ?? '', numero: f.numero ?? '', emisor: f.emisor ?? '' });
+      const num = (n?: number) => n === undefined || n === null ? '' : n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
+      setFields({ fecha: f.fecha ?? '', importe: num(f.importe), base: num(f.base), iva: num(f.iva), irpf: num(f.irpf), numero: f.numero ?? '', emisor: f.emisor ?? '' });
     } catch (e) { setError((e as Error).message); }
   }, [id]);
   useEffect(() => { load(); }, [load]);
@@ -95,10 +96,11 @@ export function DocumentPanel({ id, session, cabinets, matters, onClose, onChang
         <h4>Datos</h4>
         <div className="grid2">
           <label>Fecha<input type="date" disabled={!canEdit} value={fields.fecha} onChange={e => setFields({ ...fields, fecha: e.target.value })} onBlur={() => patch({ fields: { fecha: fields.fecha || null } })} /></label>
-          <label>Importe (€)<input inputMode="decimal" disabled={!canEdit} value={fields.importe} onChange={e => setFields({ ...fields, importe: e.target.value })}
-            onBlur={() => patch({ fields: { importe: fields.importe ? Number(fields.importe.replace(',', '.')) : null } })} /></label>
           <label>Número<input disabled={!canEdit} value={fields.numero} onChange={e => setFields({ ...fields, numero: e.target.value })} onBlur={() => patch({ fields: { numero: fields.numero || null } })} /></label>
-          <label>Emisor<input disabled={!canEdit} value={fields.emisor} onChange={e => setFields({ ...fields, emisor: e.target.value })} onBlur={() => patch({ fields: { emisor: fields.emisor || null } })} /></label>
+          <label className="span2">Emisor<input disabled={!canEdit} value={fields.emisor} onChange={e => setFields({ ...fields, emisor: e.target.value })} onBlur={() => patch({ fields: { emisor: fields.emisor || null } })} /></label>
+          {([['base', 'Base imponible (€)'], ['iva', 'IVA (€)'], ...(fields.irpf ? [['irpf', 'Retención IRPF (€)']] : []), ['importe', 'Total (€)']] as Array<[MoneyKey, string]>).map(([k, label]) =>
+            <label key={k}>{label}<input inputMode="decimal" disabled={!canEdit} value={fields[k]} onChange={e => setFields({ ...fields, [k]: e.target.value })}
+              onBlur={() => patch({ fields: { [k]: toNumber(fields[k]) } })} /></label>)}
         </div>
         {d.fields.nif && <p className="muted small">NIF/CIF detectados: {d.fields.nif.join(', ')}</p>}
       </section>
@@ -182,4 +184,13 @@ export function DocumentPanel({ id, session, cabinets, matters, onClose, onChang
       </section>}
     </aside>
   );
+}
+
+type MoneyKey = 'base' | 'iva' | 'irpf' | 'importe';
+/** «1.234,56», «1234,56» o «1234.56» → 1234.56; vacío → null. */
+function toNumber(s: string): number | null {
+  const t = s.replace(/[\s€]/g, '');
+  if (!t) return null;
+  const n = Number(/,/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
 }

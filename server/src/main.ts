@@ -4,6 +4,7 @@ import { buildApp } from './app.js';
 import { config } from './config.js';
 import { createPool } from './db.js';
 import { runMigrations } from './migrate.js';
+import { refreshFields } from './refresh.js';
 import { EncryptedDiskStorage } from './storage.js';
 import { createClaudeClassifier } from './classify/ai.js';
 import { createTesseract } from './ocr.js';
@@ -25,4 +26,6 @@ const app = await buildApp({
   logger: true,
 });
 await app.listen({ port: config.port, host: '0.0.0.0' });
+// Relee los importes de los documentos guardados con una versión anterior (en segundo plano).
+refreshFields(db).then(n => { if (n) console.log(`Campos releídos: ${n}`); }, e => console.error('Releer campos:', e));
 console.log(`DocuOrd en http://localhost:${config.port} · IA ${config.ai.enabled ? `activada (${config.ai.model})` : 'desactivada (sin ANTHROPIC_API_KEY)'}`);

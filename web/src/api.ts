@@ -34,7 +34,7 @@ export interface Labels { matter: string; matters: string; client: string; examp
 export interface Org { id: string; name: string; sector: string; labels: Labels; ai_mode: 'rules' | 'mixed'; ai_threshold: number; tax_id: string; ai_available: boolean; edition: 'cloud' | 'personal' }
 export interface Cabinet { id: string; slug: string; name: string; retention_years: number | null; ai_excluded: boolean; keywords: string[]; count: number; parent_id: string | null }
 export interface Matter { id: string; reference: string; title: string; client_name: string; restricted: boolean; ai_excluded: boolean; closed: boolean; count: number; members: string[] }
-export interface Fields { fecha?: string; importe?: number; nif?: string[]; numero?: string; emisor?: string }
+export interface Fields { fecha?: string; importe?: number; base?: number; iva?: number; irpf?: number; nif?: string[]; numero?: string; emisor?: string }
 export interface DocRow {
   id: string; title: string; status: Status; cabinet_id: string | null; matter_id: string | null; fields: Fields;
   confidence: number | null; classified_by: 'rules' | 'ai' | 'manual'; source: string; doc_date: string | null;

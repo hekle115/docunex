@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../server/src/app.js';
+import { refreshFields } from '../../server/src/refresh.js';
 import { COOKIE } from '../../server/src/auth.js';
 import { runMigrations } from '../../server/src/migrate.js';
 import { createTesseract, type OcrEngine } from '../../server/src/ocr.js';
@@ -83,6 +84,8 @@ async function startServer(): Promise<void> {
     }
   }
   log(`Servidor en ${url}`);
+  // Relee los importes de los documentos que se guardaron con una versión anterior (en segundo plano).
+  refreshFields(db).then(n => n && log(`campos releídos: ${n}`), e => log(`releer campos: ${(e as Error).message}`));
   // Documentos de antes de activar el cifrado: se cifran en segundo plano, una sola vez.
   const key = vault.key;
   sealExisting(paths.files, key).then(n => { if (n) log(`Cifrados ${n} documentos que estaban sin cifrar`); })

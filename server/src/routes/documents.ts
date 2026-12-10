@@ -9,6 +9,7 @@ import { badRequest, HttpError, notFound } from '../errors.js';
 import { ingestFile } from '../ingest.js';
 import { extractText, sniffMime } from '../extract.js';
 import { extractFields, normalizeNif } from '../classify/fields.js';
+import { FIELDS_VERSION } from '../refresh.js';
 
 /** Un documento es visible si no está en un asunto restringido, o el usuario es admin o miembro. */
 const VISIBLE = `d.org_id = $1 AND d.deleted_at IS NULL AND (
@@ -315,7 +316,7 @@ export const documentRoutes = (deps: AppDeps): FastifyPluginAsync => async (app)
         `INSERT INTO document_versions (document_id, version, filename, mime, size_bytes, storage_key, sha256, created_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [id, version, part.filename.slice(0, 255), mime, data.length, key, sha256, u.id]);
       await c.query(
-        `UPDATE documents SET current_version = $2, sha256 = $3, text = $4, fields = fields || $5::jsonb,
+        `UPDATE documents SET current_version = $2, sha256 = $3, text = $4, fields = fields || $5::jsonb, fields_version = ${FIELDS_VERSION},
            status = CASE WHEN status = 'aprobado' THEN 'revision' ELSE status END, updated_at = now() WHERE id = $1`,
         [id, version, sha256, text, extractFields(text)]);
       await c.query('INSERT INTO document_events (document_id, user_id, kind, detail) VALUES ($1,$2,$3,$4)',

@@ -3,6 +3,7 @@ import { SECTOR_IDS } from '../src/sectors.js';
 import type { FastifyInstance } from 'fastify';
 import type { Db } from '../src/db.js';
 import { Client, FakeAi, setup, signup } from './helpers.js';
+import { refreshFields } from '../src/refresh.js';
 
 const FACTURA = 'FACTURA Nº A-77\nFecha: 05/11/2026\nProveedor: Suministros Norte SL, CIF B11111111\nBase imponible 100,00 €\nIVA 21%\nTotal a pagar: 121,00 €';
 const DUDOSO = 'Le remitimos el documento solicitado sobre el inmueble de la calle Mayor para su revisión. Quedamos a su disposición para cualquier aclaración adicional.';
@@ -51,7 +52,7 @@ describe('entrada y clasificación', () => {
     expect(res.cabinetId).toBe(await cabinetId(admin, 'facturas'));
 
     const d = await admin.req('GET', `/api/documents/${res.id}`);
-    expect(d.body.document.fields).toMatchObject({ fecha: '2026-11-05', importe: 121, nif: ['B11111111'] });
+    expect(d.body.document.fields).toMatchObject({ fecha: '2026-11-05', importe: 121, base: 100, iva: 21, nif: ['B11111111'] });
     expect(d.body.document.retain_until).toContain('2032-11-0'); // 6 años
 
     const file = await admin.req('GET', `/api/documents/${res.id}/file`);
@@ -348,5 +349,22 @@ describe('meter documentos en una carpeta', () => {
     // Otra organización no puede mover documentos ajenos.
     const other = await signup(app, 'empresa', 'ajeno@empresa.test');
     expect((await other.req('POST', '/api/documents/move', { ids, cabinetId: null })).body.moved).toBe(0);
+  });
+});
+
+describe('documentos leídos con una versión anterior', () => {
+  it('relee base, IVA y total sin pisar lo corregido a mano', async () => {
+    const up = await admin.upload('/api/documents', [
+      { name: 'antigua-1.txt', content: 'FACTURA 9\nSubtotal 80,00\nIVA 10% 8,00\nTOTAL 88,00 €' },
+      { name: 'antigua-2.txt', content: 'Talleres Sur SL\nCIF: B55555555\nNº factura: T-10\nBase imponible 200,00\nIVA 21% 42,00\nTOTAL 242,00 €' },
+    ]);
+    const [a, b] = up.body.results.map((r: { id: string }) => r.id);
+    // Como quedaron con la versión 1: solo el total, y en la segunda el usuario lo corrigió.
+    await db.query(`UPDATE documents SET fields = '{"importe": 88}', fields_version = 1 WHERE id = $1`, [a]);
+    await db.query(`UPDATE documents SET fields = '{"importe": 250, "numero": "factura"}', fields_version = 1 WHERE id = $1`, [b]);
+    expect(await refreshFields(db)).toBeGreaterThanOrEqual(2);
+    expect((await admin.req('GET', `/api/documents/${a}`)).body.document.fields).toMatchObject({ base: 80, iva: 8, importe: 88 });
+    expect((await admin.req('GET', `/api/documents/${b}`)).body.document.fields).toMatchObject({ base: 200, iva: 42, importe: 250, numero: 'T-10', emisor: 'Talleres Sur SL' });
+    expect(await refreshFields(db)).toBe(0);
   });
 });

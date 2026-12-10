@@ -22,6 +22,16 @@ describe('campos', () => {
     expect(issuerName('NIF B87654321 - Construcciones Mar SL', 'B87654321')).toBe('Construcciones Mar SL');
     expect(issuerName('CIF: B-12345678\nTotal 10,00 €', 'B12345678')).toBeUndefined();
     expect(issuerName('Cliente: Bufete Ejemplo CIF B22222222', 'B22222222')).toBeUndefined();
+    expect(issuerName('Servicios Técnicos Ofiprint SL\nCIF: B76543210\nC/ Mayor 12, 28001 Madrid', 'B76543210')).toBe('Servicios Técnicos Ofiprint SL');
+    expect(issuerName('FACTURA\nCIF: B76543210', 'B76543210')).toBeUndefined();
+  });
+  it('lee el número de factura en sus formas habituales', () => {
+    expect(extractFields('FACTURA\nNº factura: A-2026/301').numero).toBe('A-2026/301');
+    expect(extractFields('FACTURA\nNO factura: B-88\nFecha: 14/11/2026').numero).toBe('B-88');
+    expect(extractFields('Número de factura 2026-0042').numero).toBe('2026-0042');
+    expect(extractFields('Factura nº 77. Total 10,00 €').numero).toBe('77');
+    expect(extractFields('Factura: F123').numero).toBe('F123');
+    expect(extractFields('FACTURA\nFecha: 14/11/2026').numero).toBeUndefined();
   });
   it('interpreta importes en formato español', () => {
     expect(parseEuro('1.234,56')).toBe(1234.56);

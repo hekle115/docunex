@@ -128,3 +128,4 @@ button.caret:hover { color: #fff; background: none; border: 0; }
 .toolbar .search { min-width: 160px; flex: 1 1 260px; }
 .vault { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--accent-line); background: var(--accent-soft); border-radius: var(--radius); }
 .vault p { margin: 4px 0; }
+.span2 { grid-column: span 2; }

@@ -9,6 +9,7 @@ import { extractFields, issuerName, normalizeNif } from './classify/fields.js';
 import { maskPII } from './classify/mask.js';
 import { classifyByRules, type CabinetRule } from './classify/rules.js';
 import { extractText, sniffMime } from './extract.js';
+import { FIELDS_VERSION } from './refresh.js';
 
 export interface IngestDeps {
   db: Db;
@@ -117,9 +118,9 @@ export async function ingestFile(deps: IngestDeps, input: IngestInput): Promise<
   const id = await tx(db, async c => {
     const doc = await c.query(
       `INSERT INTO documents (org_id, cabinet_id, matter_id, title, fields, confidence, classification, classified_by, source,
-                              sha256, text, doc_date, retain_until, created_by)
+                              sha256, text, doc_date, retain_until, created_by, fields_version)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::date,
-               CASE WHEN $13::int IS NULL THEN NULL ELSE (coalesce($12::date, current_date) + make_interval(years => $13::int))::date END, $14)
+               CASE WHEN $13::int IS NULL THEN NULL ELSE (coalesce($12::date, current_date) + make_interval(years => $13::int))::date END, $14, ${FIELDS_VERSION})
        RETURNING id`,
       [input.orgId, cabinetId, rules.matterId, title, fields, confidence, classification, classifiedBy, input.source,
        sha256, text, docDate, retention ?? null, input.userId]);
