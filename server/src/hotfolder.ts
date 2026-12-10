@@ -6,7 +6,10 @@ import path from 'node:path';
  * Un archivo se coge cuando su tamaño no ha cambiado entre dos revisiones y lleva unos segundos quieto,
  * para no leerlo mientras la copiadora aún lo está escribiendo. Después se mueve a «Procesados»
  * (o a «Errores», con un .txt que explica el fallo).
+ * Las subcarpetas cuentan: lo que entra en «Entrada\Facturas» se archiva en el archivador «Facturas».
  */
+const RESERVED = new Set(['procesados', 'errores']);
+const MAX_DEPTH = 4;
 export const HOT_EXTENSIONS = ['.pdf', '.jpg', '.jpeg', '.png', '.txt'];
 
 export interface HotFileResult { status: 'created' | 'duplicate'; id: string; cabinetId?: string | null }
@@ -26,7 +29,7 @@ export class HotFolder {
   readonly status: HotFolderStatus = { dir: null, running: false, lastScan: null, processed: 0, recent: [], error: null };
 
   constructor(
-    private onFile: (name: string, data: Buffer) => Promise<HotFileResult>,
+    private onFile: (name: string, data: Buffer, folders: string[]) => Promise<HotFileResult>,
     private opts: { intervalMs?: number; minAgeMs?: number; log?: (msg: string) => void } = {},
   ) {}
 
@@ -60,23 +63,33 @@ export class HotFolder {
     let n = 0;
     try {
       await mkdir(dir, { recursive: true });
-      const entries = await readdir(dir, { withFileTypes: true });
       const now = Date.now();
       const present = new Set<string>();
-      for (const e of entries) {
-        if (!e.isFile() || e.name.startsWith('.') || e.name.startsWith('~$')) continue;
-        if (!HOT_EXTENSIONS.includes(path.extname(e.name).toLowerCase())) continue;
-        present.add(e.name);
-        const full = path.join(dir, e.name);
-        const st = await stat(full);
-        const before = this.seen.get(e.name);
-        this.seen.set(e.name, st.size);
-        // Aún se está escribiendo: tamaño distinto al de la revisión anterior, o modificado hace muy poco.
-        if (before !== st.size || st.size === 0 || now - st.mtimeMs < (this.opts.minAgeMs ?? 3000)) continue;
-        await this.process(dir, e.name, full);
-        this.seen.delete(e.name);
-        n++;
-      }
+      const walk = async (folders: string[]): Promise<void> => {
+        const here = path.join(dir, ...folders);
+        const entries = await readdir(here, { withFileTypes: true }).catch(() => []);
+        for (const e of entries) {
+          if (e.name.startsWith('.') || e.name.startsWith('~$')) continue;
+          if (e.isDirectory()) {
+            if (folders.length === 0 && RESERVED.has(e.name.toLowerCase())) continue;
+            if (folders.length + 1 < MAX_DEPTH) await walk([...folders, e.name]);
+            continue;
+          }
+          if (!e.isFile() || !HOT_EXTENSIONS.includes(path.extname(e.name).toLowerCase())) continue;
+          const key = path.join(...folders, e.name);
+          present.add(key);
+          const full = path.join(here, e.name);
+          const st = await stat(full);
+          const before = this.seen.get(key);
+          this.seen.set(key, st.size);
+          // Aún se está escribiendo: tamaño distinto al de la revisión anterior, o modificado hace muy poco.
+          if (before !== st.size || st.size === 0 || now - st.mtimeMs < (this.opts.minAgeMs ?? 3000)) continue;
+          await this.process(dir, folders, e.name, full);
+          this.seen.delete(key);
+          n++;
+        }
+      };
+      await walk([]);
       for (const k of this.seen.keys()) if (!present.has(k)) this.seen.delete(k);
       this.status.error = null;
     } catch (err) {
@@ -87,19 +100,20 @@ export class HotFolder {
     return n;
   }
 
-  private async process(dir: string, name: string, full: string): Promise<void> {
+  private async process(dir: string, folders: string[], name: string, full: string): Promise<void> {
     const at = new Date().toISOString();
+    const shown = [...folders, name].join(path.sep);
     try {
-      const res = await this.onFile(name, await readFile(full));
+      const res = await this.onFile(name, await readFile(full), folders);
       await moveTo(full, path.join(dir, 'Procesados', at.slice(0, 7)), name);
       this.status.processed++;
-      this.remember({ name, at, id: res.id, result: res.status === 'duplicate' ? 'duplicado' : res.cabinetId ? 'archivado' : 'por confirmar' });
+      this.remember({ name: shown, at, id: res.id, result: res.status === 'duplicate' ? 'duplicado' : res.cabinetId ? 'archivado' : 'por confirmar' });
     } catch (err) {
       const msg = (err as Error).message;
-      this.opts.log?.(`Error con ${name}: ${msg}`);
+      this.opts.log?.(`Error con ${shown}: ${msg}`);
       const dest = await moveTo(full, path.join(dir, 'Errores'), name).catch(() => null);
       if (dest) await writeFile(`${dest}.error.txt`, `${at}\n${msg}\n`).catch(() => undefined);
-      this.remember({ name, at, result: 'error', error: msg });
+      this.remember({ name: shown, at, result: 'error', error: msg });
     }
   }
 

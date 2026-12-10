@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type DragEvent } from 'react';
 import { api, ApiError, type Cabinet, type Matter, type Org, type User } from './api';
 import { Login } from './Login';
 import { Documents } from './Documents';
@@ -24,6 +24,7 @@ export function App() {
   const [inbox, setInbox] = useState(0);
   const [matters, setMatters] = useState<Matter[]>([]);
   const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [dropOn, setDropOn] = useState<string | null>(null);
 
   const loadMe = useCallback(() => {
     api.get<{ edition: 'cloud' | 'personal'; needsSetup: boolean; locked?: boolean }>('/api/edition').then(setEdition);
@@ -65,12 +66,27 @@ export function App() {
   const isAdmin = session.user.role === 'admin';
   const openMatters = matters.filter(m => !m.closed);
   const labels = session.org.labels;
+  const canMove = session.user.role !== 'lector';
   const folders = folderTree(cabinets);
   // Una subcarpeta se oculta si alguno de sus padres está plegado.
   const hidden = (id: string | null): boolean => {
     for (let p = cabinets.find(c => c.id === id)?.parent_id; p; p = cabinets.find(c => c.id === p)?.parent_id) if (closed.has(p)) return true;
     return false;
   };
+  // Arrastrar documentos de la lista a una carpeta del menú.
+  const DOCS = 'application/x-docunex-ids';
+  const dropProps = (target: string) => canMove ? {
+    onDragOver: (e: DragEvent) => { if (e.dataTransfer.types.includes(DOCS)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setDropOn(target); } },
+    onDragLeave: () => setDropOn(d => d === target ? null : d),
+    onDrop: async (e: DragEvent) => {
+      setDropOn(null);
+      const raw = e.dataTransfer.getData(DOCS);
+      if (!raw) return;
+      e.preventDefault();
+      await api.send('POST', '/api/documents/move', { ids: JSON.parse(raw), cabinetId: target === 'inbox' ? null : target });
+      refreshNav(); setIncoming(n => n + 1);
+    },
+  } : {};
   const toggle = (id: string) => setClosed(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const is = (v: Partial<View>) => JSON.stringify({ ...view }) === JSON.stringify({ page: 'docs', ...v });
 
@@ -85,7 +101,7 @@ export function App() {
         </div>}
       </header>
       <nav className="side">
-        <button className={`nav inbox ${is({ cabinet: 'inbox' }) ? 'on' : ''}`} onClick={() => setView({ page: 'docs', cabinet: 'inbox' })}>
+        <button className={`nav inbox ${is({ cabinet: 'inbox' }) ? 'on' : ''} ${dropOn === 'inbox' ? 'drop' : ''}`} {...dropProps('inbox')} onClick={() => setView({ page: 'docs', cabinet: 'inbox' })}>
           Por confirmar {inbox > 0 && <b className="pill">{inbox}</b>}
         </button>
         <button className={`nav ${is({}) ? 'on' : ''}`} onClick={() => setView({ page: 'docs' })}>Todos los documentos</button>
@@ -95,7 +111,7 @@ export function App() {
             {c.hasChildren
               ? <button className="caret" aria-label={closed.has(c.id) ? 'Desplegar' : 'Plegar'} onClick={() => toggle(c.id)}>{closed.has(c.id) ? '▸' : '▾'}</button>
               : <span className="caret" />}
-            <button className={`nav ${is({ cabinet: c.id }) ? 'on' : ''}`} onClick={() => setView({ page: 'docs', cabinet: c.id })}>
+            <button className={`nav ${is({ cabinet: c.id }) ? 'on' : ''} ${dropOn === c.id ? 'drop' : ''}`} {...dropProps(c.id)} onClick={() => setView({ page: 'docs', cabinet: c.id })}>
               {c.name} <small>{c.total}</small>
             </button>
           </div>

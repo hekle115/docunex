@@ -67,6 +67,26 @@ describe('edición personal', () => {
     expect((await c.req('POST', '/api/personal/lock', { password: null, current: 'clave-larga' })).body).toEqual({ locked: false });
   });
 
+  it('las subcarpetas de la carpeta caliente archivan directamente en su archivador', async () => {
+    personal.hot.stop();
+    (personal.hot.status as { dir: string }).dir = hotDir;
+    expect((await c.req('POST', '/api/personal/hot-subfolders')).body.created).toBeGreaterThan(5);
+    expect(existsSync(path.join(hotDir, 'Notificaciones judiciales'))).toBe(true);
+    const cabs = (await c.req('GET', '/api/cabinets')).body.cabinets;
+    const poderes = cabs.find((x: { slug: string }) => x.slug === 'poderes');
+    // Un texto que por sus palabras iría a Facturas, dejado en la subcarpeta de Poderes.
+    const file = path.join(hotDir, 'Poderes y escrituras', 'escaneo-77.txt');
+    writeFileSync(file, 'FACTURA nº 77. Base imponible 100. IVA 21 %. Total a pagar 121 €.');
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(file, old, old);
+    expect((await personal.hot.scan()) + (await personal.hot.scan())).toBe(1);
+    const last = personal.hot.status.recent[0];
+    expect(last).toMatchObject({ result: 'archivado', name: path.join('Poderes y escrituras', 'escaneo-77.txt') });
+    const doc = (await c.req('GET', `/api/documents/${last.id}`)).body.document;
+    expect(doc).toMatchObject({ cabinet_id: poderes.id, classified_by: 'manual' });
+    expect(existsSync(file)).toBe(false);
+  });
+
   it('rechaza peticiones que no van dirigidas a este equipo', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/edition', headers: { host: 'atacante.example:3000' } });
     expect(res.statusCode).toBe(403);
@@ -122,8 +142,8 @@ describe('edición personal', () => {
     await restoreBackup(r.body.dir, path.join(restored, 'datos'), path.join(restored, 'archivos'));
     const db2 = await createPglite(path.join(restored, 'datos'));
     const n = await db2.query('SELECT count(*)::int AS n FROM documents');
-    expect(n.rows[0].n).toBe(2);
-    const key = (await db2.query("SELECT storage_key FROM document_versions v JOIN documents d ON d.id = v.document_id WHERE d.source = 'carpeta' LIMIT 1")).rows[0].storage_key;
+    expect(n.rows[0].n).toBe(3); // los de las pruebas anteriores de la carpeta caliente
+    const key = (await db2.query("SELECT storage_key FROM document_versions v JOIN documents d ON d.id = v.document_id WHERE d.source = 'carpeta' AND v.mime = 'application/pdf' LIMIT 1")).rows[0].storage_key;
     expect(readFileSync(path.join(restored, 'archivos', key)).subarray(0, 5).toString()).toBe('%PDF-');
     await db2.end();
   }, 60_000);

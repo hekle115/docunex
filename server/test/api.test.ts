@@ -249,3 +249,38 @@ describe('carpetas y tipos de organización', () => {
     expect(ids).toEqual([lleno]);
   });
 });
+
+describe('meter documentos en una carpeta', () => {
+  it('se sube directamente dentro de una carpeta, sin clasificar', async () => {
+    const c = await signup(app, 'empresa', 'subir@empresa.test');
+    const contratos = await cabinetId(c, 'contratos');
+    const up = await c.upload(`/api/documents?cabinet=${contratos}`, [{ name: 'f.txt', content: FACTURA }]);
+    expect(up.body.results[0]).toMatchObject({ status: 'created', cabinetId: contratos, classifiedBy: 'manual' });
+    // Y aprende el emisor: la siguiente factura de ese NIF va sola a Contratos.
+    const next = await c.upload('/api/documents', [{ name: 'g.txt', content: FACTURA.replace('A-77', 'A-78') }]);
+    expect(next.body.results[0].cabinetId).toBe(contratos);
+  });
+
+  it('mueve varios documentos a la vez y propone palabras clave', async () => {
+    const c = await signup(app, 'empresa', 'mover@empresa.test');
+    const nueva = (await c.req('POST', '/api/cabinets', { name: 'Comunidad', retention_years: 5, ai_excluded: false, keywords: [] })).body.id;
+    const textos = [
+      'Recibo de la cuota de la comunidad de propietarios Edificio Sol. Derrama del ascensor.',
+      'Comunidad de propietarios Edificio Luna: recibo de la cuota trimestral. Derrama por la fachada.',
+      'Recibo de cuota ordinaria. Comunidad de propietarios Las Palmeras. Derrama aprobada en junta.',
+    ];
+    const up = await c.upload('/api/documents', textos.map((t, i) => ({ name: `r${i}.txt`, content: t })));
+    const ids = up.body.results.map((r: { id: string }) => r.id);
+    const r = await c.req('POST', '/api/documents/move', { ids, cabinetId: nueva });
+    expect(r.body.moved).toBe(3);
+    expect((await c.req('GET', `/api/documents?cabinet=${nueva}`)).body.total).toBe(3);
+    const s = await c.req('GET', `/api/cabinets/${nueva}/suggest`);
+    expect(s.body.documents).toBe(3);
+    const kws = s.body.suggestions.map((x: { keyword: string }) => x.keyword);
+    expect(kws).toContain('comunidad de propietarios');
+    expect(kws).toContain('derrama');
+    // Otra organización no puede mover documentos ajenos.
+    const other = await signup(app, 'empresa', 'ajeno@empresa.test');
+    expect((await other.req('POST', '/api/documents/move', { ids, cabinetId: null })).body.moved).toBe(0);
+  });
+});

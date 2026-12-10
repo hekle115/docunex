@@ -5,6 +5,7 @@ import { audit } from '../audit.js';
 import { hashPassword, requireRole, requireUser } from '../auth.js';
 import { badRequest, HttpError, notFound } from '../errors.js';
 import { normalizeNif } from '../classify/fields.js';
+import { suggestKeywords } from '../classify/suggest.js';
 import { Password } from './auth.js';
 import { tx } from '../db.js';
 import { SECTOR_IDS } from '../sectors.js';
@@ -104,6 +105,24 @@ export const adminRoutes = (deps: AppDeps): FastifyPluginAsync => async (app) =>
     if (!r.rowCount) throw notFound('Archivador');
     await audit(db, { orgId: u.orgId, userId: u.id, action: 'archivador.cambiar', targetType: 'archivador', targetId: id, detail: b, ip: req.ip });
     return { ok: true };
+  });
+
+  // Palabras clave propuestas a partir de los documentos que ya hay en el archivador.
+  app.get('/cabinets/:id/suggest', async (req) => {
+    const u = requireRole(req, 'admin');
+    const { id } = Id.parse(req.params);
+    const cab = (await db.query('SELECT keywords FROM cabinets WHERE id = $1 AND org_id = $2', [id, u.orgId])).rows[0];
+    if (!cab) throw notFound('Archivador');
+    const inside = (await db.query(
+      `SELECT left(text, 20000) AS t FROM documents WHERE cabinet_id = $1 AND deleted_at IS NULL AND text <> ''
+       ORDER BY created_at DESC LIMIT 200`, [id])).rows.map(r => r.t as string);
+    // Fuera: el resto de la organización, sin contar sus subcarpetas (comparten vocabulario).
+    const outside = (await db.query(
+      `WITH RECURSIVE b AS (SELECT id FROM cabinets WHERE id = $2 UNION ALL SELECT c.id FROM cabinets c JOIN b ON c.parent_id = b.id)
+       SELECT left(text, 20000) AS t FROM documents
+       WHERE org_id = $1 AND deleted_at IS NULL AND text <> '' AND (cabinet_id IS NULL OR cabinet_id NOT IN (SELECT id FROM b))
+       ORDER BY created_at DESC LIMIT 1000`, [u.orgId, id])).rows.map(r => r.t as string);
+    return { documents: inside.length, suggestions: suggestKeywords(inside, outside, cab.keywords) };
   });
 
   // Borrar: sus documentos van a otro archivador (o a «Por confirmar») y sus subcarpetas suben un nivel.

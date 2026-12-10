@@ -132,6 +132,9 @@ export const documentRoutes = (deps: AppDeps): FastifyPluginAsync => async (app)
 
   app.post('/documents', async (req, reply) => {
     const u = requireRole(req, 'editor');
+    // ?cabinet=<id>: se suben dentro de esa carpeta, sin clasificar.
+    const { cabinet } = z.object({ cabinet: z.string().uuid().optional() }).parse(req.query);
+    if (cabinet && !(await db.query('SELECT 1 FROM cabinets WHERE id = $1 AND org_id = $2', [cabinet, u.orgId])).rowCount) throw badRequest('Archivador no válido');
     const results = [];
     for await (const part of req.files()) {
       const data = await part.toBuffer();
@@ -139,7 +142,7 @@ export const documentRoutes = (deps: AppDeps): FastifyPluginAsync => async (app)
       try {
         const res = await ingestFile(
           { db, storage: deps.storage, ai: deps.ai, ocr: deps.ocr, aiMaxChars: deps.aiMaxChars },
-          { orgId: u.orgId, userId: u.id, filename: part.filename || 'documento', mime: part.mimetype, data, source: 'upload', ip: req.ip });
+          { orgId: u.orgId, userId: u.id, filename: part.filename || 'documento', mime: part.mimetype, data, source: 'upload', ip: req.ip, cabinetId: cabinet ?? null });
         results.push({ filename: part.filename, ...res });
       } catch (e) {
         if ((e as { code?: string }).code === '23505') results.push({ filename: part.filename, status: 'duplicate' });
@@ -148,6 +151,44 @@ export const documentRoutes = (deps: AppDeps): FastifyPluginAsync => async (app)
     }
     if (!results.length) throw badRequest('No se ha recibido ningún archivo');
     return reply.code(201).send({ results });
+  });
+
+  // Mover varios documentos a la vez (o devolverlos a «Por confirmar»).
+  app.post('/documents/move', async (req) => {
+    const u = requireRole(req, 'editor');
+    const b = z.object({ ids: z.array(z.string().uuid()).min(1).max(1000), cabinetId: z.string().uuid().nullable() }).parse(req.body);
+    let cabinet: { id: string; name: string; retention_years: number } | undefined;
+    if (b.cabinetId) {
+      cabinet = (await db.query('SELECT id, name, retention_years FROM cabinets WHERE id = $1 AND org_id = $2', [b.cabinetId, u.orgId])).rows[0];
+      if (!cabinet) throw badRequest('Archivador no válido');
+    }
+    const docs = (await db.query(`SELECT d.id, d.cabinet_id, d.fields FROM documents d WHERE d.id = ANY($4::uuid[]) AND ${VISIBLE}`, [...vis(u), b.ids])).rows;
+    const own = normalizeNif((await db.query('SELECT tax_id FROM orgs WHERE id = $1', [u.orgId])).rows[0].tax_id);
+    let moved = 0;
+    await tx(db, async c => {
+      for (const d of docs) {
+        if (d.cabinet_id === (b.cabinetId ?? null)) continue;
+        await c.query(
+          `UPDATE documents SET cabinet_id = $2, classified_by = 'manual', confidence = 1, updated_at = now(),
+             retain_until = CASE WHEN $3::int IS NULL THEN NULL ELSE (coalesce(doc_date, created_at::date) + make_interval(years => $3::int))::date END
+           WHERE id = $1`, [d.id, b.cabinetId, cabinet?.retention_years ?? null]);
+        await c.query('INSERT INTO document_events (document_id, user_id, kind, detail) VALUES ($1,$2,$3,$4)',
+          [d.id, u.id, 'cambio', { archivador: cabinet?.name ?? 'Por confirmar' }]);
+        if (cabinet) {
+          for (const nif of ((d.fields?.nif ?? []) as string[]).filter(n => n !== own)) {
+            await c.query(
+              `INSERT INTO learned_rules (org_id, kind, value, cabinet_id) VALUES ($1, 'nif', $2, $3)
+               ON CONFLICT (org_id, kind, value) DO UPDATE SET
+                 hits = CASE WHEN learned_rules.cabinet_id = EXCLUDED.cabinet_id THEN learned_rules.hits + 1 ELSE 1 END,
+                 cabinet_id = EXCLUDED.cabinet_id, updated_at = now()`, [u.orgId, nif, cabinet.id]);
+          }
+        }
+        moved++;
+      }
+      if (moved) await audit(c, { orgId: u.orgId, userId: u.id, action: 'documento.mover', targetType: 'archivador', targetId: cabinet?.id,
+        detail: { documentos: moved, destino: cabinet?.name ?? 'Por confirmar' }, ip: req.ip });
+    });
+    return { moved };
   });
 
   app.get('/documents/:id', async (req) => {

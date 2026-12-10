@@ -3,6 +3,7 @@ import { extractFields, parseEuro } from '../src/classify/fields.js';
 import { maskPII } from '../src/classify/mask.js';
 import { classifyByRules, type CabinetRule } from '../src/classify/rules.js';
 import { flatCabinets, SECTORS } from '../src/sectors.js';
+import { suggestKeywords } from '../src/classify/suggest.js';
 
 // Archivadores de empresa con sus subcarpetas (el id es el slug).
 const parentOf = new Map<string, string>();
@@ -81,5 +82,29 @@ describe('fragmentos de búsqueda', () => {
   });
   it('marca varias palabras', () => {
     expect(makeSnippet('Contrato de arrendamiento del local', 'arrendamientos local')).toContain('«arrendamiento» del «local»');
+  });
+});
+
+describe('sugerencia de palabras clave', () => {
+  const recibos = [
+    'Recibo de la cuota de la comunidad de propietarios Edificio Sol. Derrama del ascensor. Importe 45 euros.',
+    'Comunidad de propietarios Edificio Luna: recibo de la cuota trimestral. Derrama por la fachada.',
+    'Recibo de cuota ordinaria. Comunidad de propietarios Las Palmeras. Administrador de fincas.',
+  ];
+  const otros = [
+    'Factura nº 7. Base imponible 100. IVA 21 %. Total 121 euros.',
+    'Contrato de arrendamiento entre las partes reunidas. Cuota mensual de 700 euros.',
+    'Nómina de octubre. Salario base y retención de IRPF.',
+  ];
+  it('propone términos frecuentes en la carpeta y raros fuera', () => {
+    const s = suggestKeywords(recibos, otros, []).map(x => x.keyword);
+    console.log(s);
+    expect(s).toContain('comunidad de propietarios');
+    expect(s).toContain('recibo');
+    expect(s).not.toContain('euros');
+  });
+  it('no repite las que ya tiene ni propone con menos de dos documentos', () => {
+    expect(suggestKeywords(recibos, otros, ['recibo']).map(x => x.keyword)).not.toContain('recibo');
+    expect(suggestKeywords(recibos.slice(0, 1), otros, [])).toEqual([]);
   });
 });

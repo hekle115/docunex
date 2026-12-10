@@ -44,6 +44,10 @@ function recoveryCode(): string {
   const raw = Array.from(b, x => abc[x % abc.length]).join('');
   return raw.match(/.{4}/g)!.join('-');
 }
+/** Nombre de archivador válido como nombre de carpeta en Windows. */
+export function folderName(name: string): string {
+  return name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/[. ]+$/, '').trim() || 'Carpeta';
+}
 const normRecovery = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 export class Personal {
@@ -51,7 +55,7 @@ export class Personal {
   private backupTimer: NodeJS.Timeout | null = null;
 
   constructor(private db: Db, private ingest: IngestDeps, private deps: PersonalDeps) {
-    this.hot = new HotFolder((name, data) => this.ingestHot(name, data), { log: deps.log });
+    this.hot = new HotFolder((name, data, folders) => this.ingestHot(name, data, folders), { log: deps.log });
   }
 
   async owner(): Promise<{ orgId: string; userId: string } | null> {
@@ -59,10 +63,50 @@ export class Personal {
     return r.rows[0] ? { orgId: r.rows[0].org_id, userId: r.rows[0].id } : null;
   }
 
-  private async ingestHot(name: string, data: Buffer) {
+  private async ingestHot(name: string, data: Buffer, folders: string[] = []) {
     const o = await this.owner();
     if (!o) throw new Error('Docunex aún no está configurado');
-    return ingestFile(this.ingest, { orgId: o.orgId, userId: o.userId, filename: name, mime: '', data, source: 'carpeta' });
+    const cabinetId = folders.length ? await this.cabinetForFolders(o.orgId, folders) : null;
+    return ingestFile(this.ingest, { orgId: o.orgId, userId: o.userId, filename: name, mime: '', data, source: 'carpeta', cabinetId });
+  }
+
+  /**
+   * «Entrada\Fiscal\IVA» → el archivador «IVA» dentro de «Fiscal». Si la ruta no encaja entera, vale el nombre
+   * de la última subcarpeta cuando solo hay un archivador con ese nombre. Si no, se clasifica como siempre.
+   */
+  async cabinetForFolders(orgId: string, folders: string[]): Promise<string | null> {
+    const rows = (await this.db.query('SELECT id, name, parent_id FROM cabinets WHERE org_id = $1', [orgId])).rows as Array<{ id: string; name: string; parent_id: string | null }>;
+    const key = (s: string) => folderName(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    let parent: string | null = null;
+    let found: string | null = null;
+    for (const f of folders) {
+      const hit = rows.find(r => r.parent_id === parent && key(r.name) === key(f));
+      if (!hit) { found = null; break; }
+      found = hit.id; parent = hit.id;
+    }
+    if (found) return found;
+    const last = rows.filter(r => key(r.name) === key(folders[folders.length - 1]));
+    return last.length === 1 ? last[0].id : null;
+  }
+
+  /** Crea en la carpeta caliente una subcarpeta por archivador (con la misma estructura). */
+  async createHotSubfolders(): Promise<number> {
+    const o = await this.owner();
+    if (!o) return 0;
+    const { hotFolder } = await this.settings();
+    const rows = (await this.db.query('SELECT id, name, parent_id FROM cabinets WHERE org_id = $1 ORDER BY position, name', [o.orgId])).rows as Array<{ id: string; name: string; parent_id: string | null }>;
+    let n = 0;
+    const make = async (parent: string | null, base: string, depth: number) => {
+      if (depth >= 4) return;
+      for (const r of rows.filter(x => x.parent_id === parent)) {
+        const dir = path.join(base, folderName(r.name));
+        await mkdir(dir, { recursive: true });
+        n++;
+        await make(r.id, dir, depth + 1);
+      }
+    };
+    await make(null, hotFolder, 0);
+    return n;
   }
 
   async settings(): Promise<Settings> {
@@ -274,6 +318,11 @@ export const personalRoutes = (db: Db, p: Personal, cookie: { secure: boolean; d
   app.post('/personal/scan', async (req) => {
     requireRole(req, 'editor');
     return { processed: await p.hot.scan(), hot: p.hot.status };
+  });
+
+  app.post('/personal/hot-subfolders', async (req) => {
+    requireRole(req, 'admin');
+    return { created: await p.createHotSubfolders() };
   });
 
   app.post('/personal/backup', async (req) => {

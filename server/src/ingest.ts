@@ -25,9 +25,11 @@ export interface IngestInput {
   data: Buffer;
   source: 'upload' | 'carpeta' | 'correo';
   ip?: string;
+  /** Archivar directamente aquí (subida dentro de una carpeta, o subcarpeta de la carpeta caliente). */
+  cabinetId?: string | null;
 }
 export type IngestResult =
-  | { status: 'created'; id: string; cabinetId: string | null; confidence: number; classifiedBy: 'rules' | 'ai' }
+  | { status: 'created'; id: string; cabinetId: string | null; confidence: number; classifiedBy: 'rules' | 'ai' | 'manual' }
   | { status: 'duplicate'; id: string };
 
 export function titleFromFilename(filename: string): string {
@@ -58,13 +60,19 @@ export async function ingestFile(deps: IngestDeps, input: IngestInput): Promise<
   const rules = classifyByRules({ text, filename: input.filename, fields: { ...fields, nif: issuerNifs }, cabinets, matters, learned });
   let cabinetId = rules.cabinetId;
   let confidence = rules.confidence;
-  let classifiedBy: 'rules' | 'ai' = 'rules';
+  let classifiedBy: 'rules' | 'ai' | 'manual' = 'rules';
+  const forced = input.cabinetId ? cabinets.find(c => c.id === input.cabinetId) : undefined;
+  if (input.cabinetId && !forced) throw new Error('Archivador no válido');
   let title = titleFromFilename(input.filename);
   let reason = rules.reason;
   let docDate = fields.fecha ?? null;
   const classification: Record<string, unknown> = { reglas: { cabinetId: rules.cabinetId, confianza: rules.confidence, motivo: rules.reason } };
 
-  const wantsAi = org.ai_mode === 'mixed' && deps.ai && confidence < org.ai_threshold;
+  if (forced) {
+    cabinetId = forced.id; confidence = 1; classifiedBy = 'manual';
+    reason = `Archivado directamente en «${forced.name}»`;
+  }
+  const wantsAi = !forced && org.ai_mode === 'mixed' && deps.ai && confidence < org.ai_threshold;
   if (wantsAi && rules.sensitive) {
     classification.ia = 'no enviado: posible archivador o asunto excluido';
   } else if (wantsAi && text.length < 50) {
@@ -121,6 +129,16 @@ export async function ingestFile(deps: IngestDeps, input: IngestInput): Promise<
       [docId, input.filename.slice(0, 255), mime, input.data.length, storageKey, sha256, input.userId]);
     await c.query('INSERT INTO document_events (document_id, user_id, kind, detail) VALUES ($1,$2,$3,$4)',
       [docId, input.userId, 'creado', { origen: input.source, archivo: input.filename, clasificado: classifiedBy, confianza: confidence, motivo: reason }]);
+    // Al elegir la carpeta a mano, se aprende el emisor igual que al corregir.
+    if (forced) {
+      for (const nif of issuerNifs) {
+        await c.query(
+          `INSERT INTO learned_rules (org_id, kind, value, cabinet_id) VALUES ($1, 'nif', $2, $3)
+           ON CONFLICT (org_id, kind, value) DO UPDATE SET
+             hits = CASE WHEN learned_rules.cabinet_id = EXCLUDED.cabinet_id THEN learned_rules.hits + 1 ELSE 1 END,
+             cabinet_id = EXCLUDED.cabinet_id, updated_at = now()`, [input.orgId, nif, forced.id]);
+      }
+    }
     await audit(c, { orgId: input.orgId, userId: input.userId, action: 'documento.crear', targetType: 'documento', targetId: docId, ip: input.ip, detail: { archivo: input.filename } });
     return docId;
   });

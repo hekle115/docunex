@@ -20,7 +20,7 @@ const userData = app.getPath('userData');
 const paths = {
   data: path.join(userData, 'datos'),
   files: path.join(userData, 'archivos'),
-  log: path.join(userData, 'legajo.log'),
+  log: path.join(userData, 'docunex.log'),
   hotFolder: path.join(app.getPath('documents'), 'Docunex', 'Entrada'),
   backups: path.join(app.getPath('documents'), 'Docunex', 'Copias'),
 };

@@ -98,6 +98,18 @@ export function PersonalTab({ onChanged }: { onChanged: () => void }) {
       </div>
 
       <div className="card wide">
+        <h4>Subcarpetas de la carpeta caliente</h4>
+        <p className="muted small">Si dentro de la carpeta caliente hay una subcarpeta con el nombre de un archivador (por ejemplo «Entrada\Facturas»), lo que caiga en ella se archiva directamente ahí, sin clasificar. Muchas copiadoras dejan elegir la carpeta de destino al escanear.</p>
+        <div className="row">
+          <button disabled={!!busy} onClick={() => act('subfolders', async () => {
+            const r = await api.send<{ created: number }>('POST', '/api/personal/hot-subfolders');
+            return `Listo: ${r.created} subcarpetas en la carpeta caliente, una por archivador. Si creas archivadores nuevos, vuelve a pulsarlo.`;
+          })}>Crear una subcarpeta por archivador</button>
+          {d && <button onClick={() => d.openPath(s.hotFolder)}>Abrir la carpeta caliente</button>}
+        </div>
+      </div>
+
+      <div className="card wide">
         <h4>Copias de seguridad</h4>
         <p className="muted small">Todo Docunex está en este equipo: si el disco falla, solo te quedará la copia. Elige una carpeta en un disco externo o en OneDrive. Se hace una copia al día y se guardan las 10 últimas.</p>
         <label>Carpeta de copias

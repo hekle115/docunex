@@ -83,6 +83,18 @@ function CabinetsTab({ cabinets, personal, onChanged }: { cabinets: Folder[]; pe
   const blank = { id: '', name: '', retention_years: 6, ai_excluded: false, keywords: '', parent_id: '' };
   const [edit, setEdit] = useState<typeof blank | null>(null);
   const [del, setDel] = useState<{ folder: Folder; moveTo: string } | null>(null);
+  const [sugg, setSugg] = useState<{ documents: number; suggestions: Array<{ keyword: string; docs: number; total: number }> } | null>(null);
+  const [suggBusy, setSuggBusy] = useState(false);
+  const suggest = async (id: string) => {
+    setSuggBusy(true);
+    try { setSugg(await api.get(`/api/cabinets/${id}/suggest`)); } finally { setSuggBusy(false); }
+  };
+  const addKeyword = (k: string) => {
+    if (!edit) return;
+    const list = edit.keywords.split(',').map(x => x.trim()).filter(Boolean);
+    if (!list.includes(k)) setEdit({ ...edit, keywords: [...list, k].join(', ') });
+    setSugg(s => s && { ...s, suggestions: s.suggestions.filter(x => x.keyword !== k) });
+  };
   const { msg, save } = useSave();
   const submit = async () => {
     if (!edit) return;
@@ -110,7 +122,7 @@ function CabinetsTab({ cabinets, personal, onChanged }: { cabinets: Folder[]; pe
   const excluded = edit?.id ? branch(cabinets, edit.id) : new Set<string>();
   return (
     <div>
-      <p className="muted small">Las subcarpetas heredan las palabras clave de su carpeta y ganan cuando además coinciden las suyas. Al abrir una carpeta ves también lo que hay en sus subcarpetas.</p>
+      <p className="muted small">Las subcarpetas heredan las palabras clave de su carpeta y ganan cuando además coinciden las suyas. Al abrir una carpeta ves también lo que hay en sus subcarpetas. Para llenar una carpeta nueva: selecciona documentos en la lista y usa «Mover a…», arrástralos a la carpeta del menú, o entra en ella y sube los archivos ahí. Cuando tenga unos cuantos, pulsa «Editar» y Docunex te propondrá palabras clave.</p>
       <table className="list">
         <thead><tr><th>Archivador</th><th>Conservar</th>{!personal && <th>IA</th>}<th>Palabras clave</th><th /></tr></thead>
         <tbody>{cabinets.map(c => (
@@ -120,7 +132,7 @@ function CabinetsTab({ cabinets, personal, onChanged }: { cabinets: Folder[]; pe
             {!personal && <td>{c.ai_excluded ? <span className="badge rechazado">Excluido</span> : 'Permitida'}</td>}
             <td className="small">{c.keywords.join(', ') || <span className="muted">—</span>}</td>
             <td style={{ whiteSpace: 'nowrap' }}>
-              <button className="link" onClick={() => { setDel(null); setEdit({ ...c, keywords: c.keywords.join(', '), parent_id: c.parent_id ?? '' }); }}>Editar</button>
+              <button className="link" onClick={() => { setDel(null); setSugg(null); setEdit({ ...c, keywords: c.keywords.join(', '), parent_id: c.parent_id ?? '' }); }}>Editar</button>
               {c.depth < 3 && <button className="link" onClick={() => { setDel(null); setEdit({ ...blank, parent_id: c.id, retention_years: c.retention_years, ai_excluded: c.ai_excluded }); }}>+ Subcarpeta</button>}
               <button className="link" onClick={() => startDelete(c)}>Borrar</button></td>
           </tr>))}</tbody>
@@ -138,6 +150,15 @@ function CabinetsTab({ cabinets, personal, onChanged }: { cabinets: Folder[]; pe
         <label>Años de conservación<input type="number" min={0} max={100} value={edit.retention_years} onChange={e => setEdit({ ...edit, retention_years: Number(e.target.value) })} /></label>
         {!personal && <label className="check"><input type="checkbox" checked={edit.ai_excluded} onChange={e => setEdit({ ...edit, ai_excluded: e.target.checked })} /> Excluido de la IA: lo que parezca de este archivador nunca se envía a Claude</label>}
         <label>Palabras clave, separadas por comas<textarea rows={3} value={edit.keywords} onChange={e => setEdit({ ...edit, keywords: e.target.value })} /></label>
+        {edit.id && <div>
+          {!sugg && <button type="button" disabled={suggBusy} onClick={() => suggest(edit.id)}>{suggBusy ? 'Buscando…' : '✨ Proponer palabras clave a partir de sus documentos'}</button>}
+          {sugg && sugg.documents < 2 && <p className="muted small">Hacen falta al menos 2 documentos con texto en esta carpeta para proponer palabras clave. Ahora tiene {sugg.documents}.</p>}
+          {sugg && sugg.documents >= 2 && sugg.suggestions.length === 0 && <p className="muted small">No hay más palabras que se repitan en sus documentos y no en los demás.</p>}
+          {sugg && sugg.suggestions.length > 0 && <>
+            <p className="muted small">Pulsa las que quieras añadir (entre paréntesis, en cuántos de sus {sugg.documents} documentos aparece):</p>
+            <div className="chips">{sugg.suggestions.map(x => <button type="button" key={x.keyword} className="chip" onClick={() => addKeyword(x.keyword)}>+ {x.keyword}<small>({x.docs})</small></button>)}</div>
+          </>}
+        </div>}
         <div className="row"><button className="primary">Guardar</button><button type="button" onClick={() => setEdit(null)}>Cancelar</button></div>
       </form>}
       {del && <form className="card wide folder-dialog" onSubmit={e => { e.preventDefault(); doDelete(); }}>
