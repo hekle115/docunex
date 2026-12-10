@@ -1,6 +1,6 @@
 // Docunex, edición personal para Windows: el servidor y la base de datos van dentro del programa.
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, session, shell, Tray, type MenuItemConstructorOptions } from 'electron';
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
@@ -8,10 +8,12 @@ import { buildApp } from '../../server/src/app.js';
 import { COOKIE } from '../../server/src/auth.js';
 import { runMigrations } from '../../server/src/migrate.js';
 import { createTesseract, type OcrEngine } from '../../server/src/ocr.js';
-import { isBackup, Personal, personalSessionToken, restoreBackup } from '../../server/src/personal.js';
+import { isBackup, keyForBackup, Personal, personalSessionToken, restoreBackup } from '../../server/src/personal.js';
+import { sealExisting, type Vault } from '../../server/src/vault.js';
+import { askCode, KeyStore, prettyCode } from './keys.js';
 import { createPglite, type PgliteDb } from '../../server/src/pglite.js';
 import { computerName, lanIps, runElevated, scannerPassword, SHARE_NAME, SHARE_USER, shareExists, ShareStore, type ShareInfo } from './share.js';
-import { DiskStorage } from '../../server/src/storage.js';
+import { SealedDiskStorage } from '../../server/src/storage.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const resources = path.join(here, '..');
@@ -35,6 +37,7 @@ let server: FastifyInstance | null = null;
 let db: PgliteDb | null = null;
 let ocr: OcrEngine | null = null;
 let personal: Personal | null = null;
+let vault: Vault | undefined;
 let url = '';
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -48,11 +51,13 @@ async function startServer(): Promise<void> {
   mkdirSync(paths.hotFolder, { recursive: true });
   db = await createPglite(paths.data);
   await runMigrations(db, path.join(resources, 'migrations'));
-  const storage = new DiskStorage(paths.files);
+  // Los documentos se guardan cifrados con la clave del equipo.
+  vault = await new KeyStore(userData, log, icon()).load(paths.files);
+  const storage = new SealedDiskStorage(paths.files, vault.key);
   ocr = createTesseract();
   const ingest = { db, storage, ai: null, ocr, aiMaxChars: 0 };
   const pdb = db;
-  personal = new Personal(db, ingest, { dumpDb: () => pdb.dump(), filesDir: paths.files, defaults: { hotFolder: paths.hotFolder, backupDir: paths.backups }, log });
+  personal = new Personal(db, ingest, { dumpDb: () => pdb.dump(), filesDir: paths.files, defaults: { hotFolder: paths.hotFolder, backupDir: paths.backups }, log, vault });
   server = await buildApp({
     db, storage, ai: null, ocr, personal,
     cookieSecure: false, sessionDays: 3650, maxUploadBytes: 200 * 1024 * 1024, aiMaxChars: 0, signupOpen: false,
@@ -72,6 +77,10 @@ async function startServer(): Promise<void> {
     }
   }
   log(`Servidor en ${url}`);
+  // Documentos de antes de activar el cifrado: se cifran en segundo plano, una sola vez.
+  const key = vault.key;
+  sealExisting(paths.files, key).then(n => { if (n) log(`Cifrados ${n} documentos que estaban sin cifrar`); })
+    .catch(e => log(`Cifrando documentos antiguos: ${(e as Error).message}`));
 }
 
 /** Con contraseña activada: cierra la sesión para que se vuelva a pedir. La carpeta caliente sigue funcionando. */
@@ -150,9 +159,34 @@ async function restore(): Promise<void> {
     detail: `Copia: ${path.basename(dir)}\n\nLo actual no se borra: se aparta en la carpeta de datos de Docunex por si lo necesitas. Docunex se reiniciará.`,
   });
   if (ok.response !== 0) return;
+  // Copia cifrada de otro equipo (u otra clave): hace falta su código.
+  let target: Vault | null = null;
+  try {
+    let need = await keyForBackup(dir, vault);
+    let error: string | undefined;
+    while (need.needsCode) {
+      const code = await askCode({ title: 'Código de las copias', message: 'Esta copia está cifrada con la clave de otro equipo. Escribe su código de las copias (está en Ajustes → Carpeta caliente y copias de ese equipo, o en la hoja de entrega).', error, parent: win, icon: icon() });
+      if (code === null) return;
+      try { need = await keyForBackup(dir, vault, code); } catch (e) { error = (e as Error).message; }
+    }
+    target = need.vault;
+  } catch (e) {
+    dialog.showErrorBox('No se ha podido leer la copia', (e as Error).message);
+    return;
+  }
   try {
     await stopServer();
-    await restoreBackup(dir, paths.data, paths.files);
+    await restoreBackup(dir, paths.data, paths.files, target);
+    // La clave de la copia pasa a ser la de este equipo.
+    if (target && vault && target.key !== vault.key) {
+      // La clave anterior se aparta junto a los documentos anteriores, que siguen cifrados con ella.
+      const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+      for (const f of ['clave.dat', 'clave-recuperacion.json', 'clave-sin-proteger.json']) {
+        const from = path.join(userData, f);
+        if (existsSync(from)) copyFileSync(from, path.join(userData, `${f}-antes-de-restaurar-${stamp}`));
+      }
+      new KeyStore(userData, log).save({ key: target.key, code: prettyCode(target.code) });
+    }
     log(`Restaurada la copia ${dir}`);
   } catch (e) {
     dialog.showErrorBox('No se ha podido restaurar', (e as Error).message);

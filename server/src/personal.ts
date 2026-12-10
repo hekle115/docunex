@@ -12,6 +12,7 @@ import { HotFolder } from './hotfolder.js';
 import { ingestFile, type IngestDeps } from './ingest.js';
 import { createOrg } from './orgs.js';
 import { createPglite } from './pglite.js';
+import { keyId, seal, unseal, unwrapKey, wrapKey, type Vault, type WrappedKey } from './vault.js';
 
 /**
  * Edición personal (escritorio): un solo usuario, sin contraseña (el equipo ya es suyo),
@@ -22,6 +23,8 @@ export interface PersonalDeps {
   filesDir: string;
   defaults: { hotFolder: string; backupDir: string };
   log?: (msg: string) => void;
+  /** Clave con la que se cifran documentos y copias. Sin ella, todo va sin cifrar. */
+  vault?: Vault;
 }
 
 interface Settings {
@@ -31,6 +34,8 @@ interface Settings {
   backupEnabled: boolean;
   lastBackup: string | null;
   lastBackupError: string | null;
+  /** Dejar también el original en «Procesados». Con cifrado, por defecto no: quedaría sin cifrar. */
+  keepOriginals: boolean;
 }
 
 const KEEP_BACKUPS = 10;
@@ -38,7 +43,7 @@ const KEEP_BACKUPS = 10;
 interface Lock { hash: string; recovery: string }
 
 /** Código de recuperación: 16 caracteres fáciles de copiar a mano (sin 0/O ni 1/I). */
-function recoveryCode(): string {
+export function recoveryCode(): string {
   const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const b = randomBytes(16);
   const raw = Array.from(b, x => abc[x % abc.length]).join('');
@@ -55,7 +60,9 @@ export class Personal {
   private backupTimer: NodeJS.Timeout | null = null;
 
   constructor(private db: Db, private ingest: IngestDeps, private deps: PersonalDeps) {
-    this.hot = new HotFolder((name, data, folders) => this.ingestHot(name, data, folders), { log: deps.log });
+    this.hot = new HotFolder((name, data, folders) => this.ingestHot(name, data, folders), {
+      log: deps.log, keepOriginals: async () => (await this.settings()).keepOriginals,
+    });
   }
 
   async owner(): Promise<{ orgId: string; userId: string } | null> {
@@ -119,6 +126,7 @@ export class Personal {
       backupEnabled: s.backupEnabled ?? true,
       lastBackup: s.lastBackup ?? null,
       lastBackupError: s.lastBackupError ?? null,
+      keepOriginals: s.keepOriginals ?? !this.deps.vault,
     };
   }
 
@@ -183,6 +191,10 @@ export class Personal {
     await this.backup();
   }
 
+  vaultInfo(): { encrypted: boolean; code: string | null } {
+    return { encrypted: !!this.deps.vault, code: this.deps.vault?.code ?? null };
+  }
+
   /** Copia completa: base de datos y archivos, en una carpeta con fecha. Conserva las 10 últimas. */
   async backup(): Promise<string> {
     const s = await this.settings();
@@ -190,14 +202,22 @@ export class Personal {
     const dir = path.join(s.backupDir, `Docunex-copia-${stamp}`);
     try {
       await mkdir(dir, { recursive: true });
-      const blob = await this.deps.dumpDb();
-      await writeFile(path.join(dir, 'basedatos.tar.gz'), Buffer.from(await blob.arrayBuffer()));
+      const dump = Buffer.from(await (await this.deps.dumpDb()).arrayBuffer());
+      const v = this.deps.vault;
+      if (v) {
+        // Base de datos y documentos van cifrados; la clave, protegida con el código de las copias.
+        await writeFile(path.join(dir, BACKUP_DB_SEALED), seal(v.key, dump, 'basedatos'));
+        await writeFile(path.join(dir, BACKUP_KEY), JSON.stringify(wrapKey(v)));
+      } else {
+        await writeFile(path.join(dir, BACKUP_DB), dump);
+      }
       await cp(this.deps.filesDir, path.join(dir, 'archivos'), { recursive: true, force: true }).catch(e => {
         if ((e as { code?: string }).code !== 'ENOENT') throw e;
       });
       await writeFile(path.join(dir, 'LEEME.txt'),
         'Copia de seguridad de Docunex.\r\nPara recuperarla: abre Docunex, menú Archivo → «Restaurar una copia…» y elige esta carpeta.\r\n' +
-        'Contiene todos tus documentos: guárdala en un lugar seguro (disco externo, OneDrive).\r\n');
+        'Contiene todos tus documentos: guárdala en un lugar seguro (disco externo, OneDrive).\r\n' +
+        (v ? 'Está cifrada: para restaurarla en otro equipo hace falta el «código de las copias» (Ajustes → Carpeta caliente y copias).\r\n' : ''));
       const old = (await readdir(s.backupDir)).filter(n => n.startsWith('Docunex-copia-')).sort().reverse().slice(KEEP_BACKUPS);
       for (const n of old) await rm(path.join(s.backupDir, n), { recursive: true, force: true });
       await this.save({ lastBackup: new Date().toISOString(), lastBackupError: null });
@@ -215,21 +235,50 @@ export async function personalSessionToken(db: Db, days: number): Promise<string
   return r.rows[0] ? createSession(db, r.rows[0].id, days) : null;
 }
 
+const BACKUP_DB = 'basedatos.tar.gz';
+const BACKUP_DB_SEALED = 'basedatos.cifrado';
+const BACKUP_KEY = 'clave.json';
+
+const exists = (f: string) => stat(f).then(x => x.isFile(), () => false);
+
 /** Comprueba que una carpeta es una copia de Docunex válida. */
 export async function isBackup(dir: string): Promise<boolean> {
-  try { return (await stat(path.join(dir, 'basedatos.tar.gz'))).isFile(); } catch { return false; }
+  return (await exists(path.join(dir, BACKUP_DB))) || (await exists(path.join(dir, BACKUP_DB_SEALED)));
+}
+
+/** Si la copia está cifrada, la huella de su clave (para no pedir el código si es la misma de este equipo). */
+export async function backupKey(dir: string): Promise<WrappedKey | null> {
+  if (!(await exists(path.join(dir, BACKUP_DB_SEALED)))) return null;
+  return JSON.parse(await readFile(path.join(dir, BACKUP_KEY), 'utf8')) as WrappedKey;
+}
+
+/**
+ * Qué clave hace falta para restaurar una copia: ninguna (sin cifrar), la de este equipo,
+ * o la de la copia, que se recupera con su código.
+ */
+export async function keyForBackup(dir: string, current: Vault | undefined, code?: string): Promise<{ vault: Vault | null; needsCode: boolean }> {
+  const w = await backupKey(dir);
+  if (!w) return { vault: null, needsCode: false };
+  if (current && w.id === keyId(current.key)) return { vault: current, needsCode: false };
+  if (!code) return { vault: null, needsCode: true };
+  return { vault: { key: unwrapKey(w, code), code }, needsCode: false };
 }
 
 /**
  * Restaura una copia. Se llama con Docunex parado. Lo actual no se borra: se aparta con la fecha.
+ * Una copia cifrada necesita su clave (ver keyForBackup); tras restaurarla, esa pasa a ser la del equipo.
  */
-export async function restoreBackup(backupDir: string, dataDir: string, filesDir: string): Promise<void> {
+export async function restoreBackup(backupDir: string, dataDir: string, filesDir: string, vault?: Vault | null): Promise<void> {
   if (!(await isBackup(backupDir))) throw new Error('Esa carpeta no es una copia de Docunex');
+  const sealed = await exists(path.join(backupDir, BACKUP_DB_SEALED));
+  if (sealed && !vault) throw new Error('Esta copia está cifrada: hace falta el código de las copias');
+  // Se descifra antes de tocar nada: si la clave no vale, lo actual queda intacto.
+  const dump = sealed ? unseal(vault!.key, await readFile(path.join(backupDir, BACKUP_DB_SEALED)), 'basedatos')
+    : await readFile(path.join(backupDir, BACKUP_DB));
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
   for (const d of [dataDir, filesDir]) await rename(d, `${d}-antes-de-restaurar-${stamp}`).catch(() => undefined);
-  const dump = await readFile(path.join(backupDir, 'basedatos.tar.gz'));
   await mkdir(path.dirname(dataDir), { recursive: true });
-  const db = await createPglite(dataDir, new Blob([dump]));
+  const db = await createPglite(dataDir, new Blob([new Uint8Array(dump)]));
   await db.end();
   await mkdir(filesDir, { recursive: true });
   await cp(path.join(backupDir, 'archivos'), filesDir, { recursive: true }).catch(e => {
@@ -251,6 +300,7 @@ const SettingsPatch = z.object({
   hotFolderEnabled: z.boolean().optional(),
   backupDir: z.string().trim().min(1).max(500).optional(),
   backupEnabled: z.boolean().optional(),
+  keepOriginals: z.boolean().optional(),
 });
 
 export const personalRoutes = (db: Db, p: Personal, cookie: { secure: boolean; days: number }): FastifyPluginAsync => async (app) => {
@@ -323,6 +373,12 @@ export const personalRoutes = (db: Db, p: Personal, cookie: { secure: boolean; d
   app.post('/personal/hot-subfolders', async (req) => {
     requireRole(req, 'admin');
     return { created: await p.createHotSubfolders() };
+  });
+
+  // Estado del cifrado y código de las copias (solo con la sesión abierta).
+  app.get('/personal/vault', async (req) => {
+    requireRole(req, 'admin');
+    return p.vaultInfo();
   });
 
   app.post('/personal/backup', async (req) => {

@@ -126,3 +126,5 @@ button.caret:hover { color: #fff; background: none; border: 0; }
 @media (max-width: 900px) { .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .filters .wide, .filters .quick { grid-column: 1 / -1; } }
 .toolbar h2, .toolbar button { white-space: nowrap; }
 .toolbar .search { min-width: 160px; flex: 1 1 260px; }
+.vault { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--accent-line); background: var(--accent-soft); border-radius: var(--radius); }
+.vault p { margin: 4px 0; }

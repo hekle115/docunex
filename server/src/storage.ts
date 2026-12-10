@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { seal, unseal } from './vault.js';
 
 /** Almacén de archivos. En producción se sustituye por uno compatible con S3 en la UE. */
 export interface Storage {
@@ -53,6 +54,28 @@ export class DiskStorage implements Storage {
   }
   async get(key: string): Promise<Buffer> {
     return readFile(this.file(key));
+  }
+  private file(key: string): string {
+    if (!/^[0-9a-f-]{36}\/[0-9a-f-]{36}$/.test(key)) throw new Error('Clave de almacenamiento no válida');
+    return path.join(this.dir, key);
+  }
+}
+
+/**
+ * Edición personal con cifrado: cada archivo va cifrado con la clave del equipo (ver vault.ts).
+ * Lee también los archivos de antes de activar el cifrado, que se cifran al arrancar.
+ */
+export class SealedDiskStorage implements Storage {
+  constructor(private dir: string, private key: Buffer) {}
+  async put(orgId: string, data: Buffer): Promise<string> {
+    const key = `${orgId}/${randomUUID()}`;
+    const file = this.file(key);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, seal(this.key, data, key));
+    return key;
+  }
+  async get(key: string): Promise<Buffer> {
+    return unseal(this.key, await readFile(this.file(key)), key);
   }
   private file(key: string): string {
     if (!/^[0-9a-f-]{36}\/[0-9a-f-]{36}$/.test(key)) throw new Error('Clave de almacenamiento no válida');

@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /**
@@ -30,7 +30,7 @@ export class HotFolder {
 
   constructor(
     private onFile: (name: string, data: Buffer, folders: string[]) => Promise<HotFileResult>,
-    private opts: { intervalMs?: number; minAgeMs?: number; log?: (msg: string) => void } = {},
+    private opts: { intervalMs?: number; minAgeMs?: number; log?: (msg: string) => void; keepOriginals?: () => Promise<boolean> | boolean } = {},
   ) {}
 
   start(dir: string): void {
@@ -105,7 +105,9 @@ export class HotFolder {
     const shown = [...folders, name].join(path.sep);
     try {
       const res = await this.onFile(name, await readFile(full), folders);
-      await moveTo(full, path.join(dir, 'Procesados', at.slice(0, 7)), name);
+      // Ya está guardado en Docunex: el original se aparta en «Procesados» o se borra.
+      if (await (this.opts.keepOriginals?.() ?? true)) await moveTo(full, path.join(dir, 'Procesados', at.slice(0, 7)), name);
+      else await rm(full, { force: true });
       this.status.processed++;
       this.remember({ name: shown, at, id: res.id, result: res.status === 'duplicate' ? 'duplicado' : res.cabinetId ? 'archivado' : 'por confirmar' });
     } catch (err) {

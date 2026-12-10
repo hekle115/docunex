@@ -7,7 +7,7 @@ export interface HotStatus {
   dir: string | null; running: boolean; lastScan: string | null; processed: number; error: string | null;
   recent: Array<{ name: string; at: string; result: 'archivado' | 'por confirmar' | 'duplicado' | 'error'; error?: string; id?: string }>;
 }
-interface PersonalSettings { hotFolder: string; hotFolderEnabled: boolean; backupDir: string; backupEnabled: boolean; lastBackup: string | null; lastBackupError: string | null }
+interface PersonalSettings { hotFolder: string; hotFolderEnabled: boolean; backupDir: string; backupEnabled: boolean; lastBackup: string | null; lastBackupError: string | null; keepOriginals: boolean }
 interface PersonalState { settings: PersonalSettings; hot: HotStatus }
 
 /** Primera vez que se abre Docunex en este equipo. */
@@ -49,6 +49,8 @@ export function PersonalTab({ onChanged }: { onChanged: () => void }) {
 
   const load = useCallback(() => api.get<PersonalState>('/api/personal').then(setSt), []);
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, [load]);
+  const [vault, setVault] = useState<{ encrypted: boolean; code: string | null } | null>(null);
+  useEffect(() => { api.get<{ encrypted: boolean; code: string | null }>('/api/personal/vault').then(setVault).catch(() => setVault(null)); }, []);
   useEffect(() => { d?.getAutoStart().then(setAutoStart); }, [d]);
 
   async function save(patch: Partial<PersonalSettings>) {
@@ -80,6 +82,8 @@ export function PersonalTab({ onChanged }: { onChanged: () => void }) {
         </label>
         {!d && <label>Ruta<input defaultValue={s.hotFolder} onBlur={e => e.target.value !== s.hotFolder && save({ hotFolder: e.target.value })} /></label>}
         <label className="check"><input type="checkbox" checked={s.hotFolderEnabled} onChange={e => save({ hotFolderEnabled: e.target.checked })} /> Vigilar la carpeta</label>
+        <label className="check"><input type="checkbox" checked={s.keepOriginals} onChange={e => save({ keepOriginals: e.target.checked })} /> Guardar también los originales en «Procesados»</label>
+        {s.keepOriginals && vault?.encrypted && <p className="muted small">Ojo: los originales de «Procesados» quedan <b>sin cifrar</b>. Docunex ya guarda su propia copia cifrada, así que normalmente no hacen falta.</p>}
         <p className="small">
           {h.error ? <span className="error">{h.error}</span>
             : h.running ? <>Vigilando. Última revisión: {h.lastScan ? fmtDateTime(h.lastScan) : '—'} · {h.processed} procesados desde que se abrió Docunex.</>
@@ -130,6 +134,11 @@ export function PersonalTab({ onChanged }: { onChanged: () => void }) {
           return `Copia hecha en ${r.dir}`;
         })}>{busy === 'backup' ? 'Copiando…' : 'Hacer copia ahora'}</button>
         <p className="muted small">Para recuperar una copia: menú Archivo → «Restaurar una copia…».</p>
+        {vault?.encrypted && <div className="vault">
+          <p className="small"><b>🔒 Documentos y copias cifrados (AES-256).</b> Fuera de Docunex no se pueden abrir.</p>
+          <p className="small">Código de las copias: <code>{vault.code}</code> <button type="button" className="small" onClick={() => navigator.clipboard.writeText(vault.code ?? '')}>Copiar</button></p>
+          <p className="muted small">Apúntalo en un lugar seguro, fuera de este equipo. Hace falta para restaurar una copia en otro PC, o si Windows pierde la clave (por ejemplo, al restablecer el usuario). Sin él, las copias no se pueden abrir.</p>
+        </div>}
       </div>
 
       {d && autoStart !== null && <div className="card wide">
