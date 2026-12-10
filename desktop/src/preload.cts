@@ -6,4 +6,6 @@ contextBridge.exposeInMainWorld('legajo', {
   openPath: (p: string) => ipcRenderer.invoke('legajo:openPath', p),
   getAutoStart: () => ipcRenderer.invoke('legajo:getAutoStart'),
   setAutoStart: (on: boolean) => ipcRenderer.invoke('legajo:setAutoStart', on),
+  getShare: () => ipcRenderer.invoke('legajo:getShare'),
+  setShare: (action: 'on' | 'off' | 'rotate') => ipcRenderer.invoke('legajo:setShare', action),
 });

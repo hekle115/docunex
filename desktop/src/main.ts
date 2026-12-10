@@ -10,6 +10,7 @@ import { runMigrations } from '../../server/src/migrate.js';
 import { createTesseract, type OcrEngine } from '../../server/src/ocr.js';
 import { isBackup, Personal, personalSessionToken, restoreBackup } from '../../server/src/personal.js';
 import { createPglite, type PgliteDb } from '../../server/src/pglite.js';
+import { computerName, lanIps, runElevated, scannerPassword, SHARE_NAME, SHARE_USER, shareExists, ShareStore, type ShareInfo } from './share.js';
 import { DiskStorage } from '../../server/src/storage.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -23,6 +24,7 @@ const paths = {
   log: path.join(userData, 'docunex.log'),
   hotFolder: path.join(app.getPath('documents'), 'Docunex', 'Entrada'),
   backups: path.join(app.getPath('documents'), 'Docunex', 'Copias'),
+  share: path.join(userData, 'compartir.json'),
 };
 
 function log(msg: string): void {
@@ -212,6 +214,43 @@ function registerIpc(): void {
     if (!fromUs(e) || typeof p !== 'string') return;
     mkdirSync(p, { recursive: true });
     await shell.openPath(p);
+  });
+  // Compartir la carpeta caliente en red. La contraseña solo se enseña con la sesión abierta (no en la pantalla de bloqueo).
+  const store = new ShareStore(paths.share);
+  const signedIn = async (): Promise<boolean> => {
+    const c = await session.defaultSession.cookies.get({ url, name: COOKIE });
+    if (!c.length) return false;
+    const r = await fetch(`${url}/api/me`, { headers: { cookie: `${COOKIE}=${c[0].value}` } }).catch(() => null);
+    return !!r?.ok;
+  };
+  const shareInfo = async (): Promise<ShareInfo> => {
+    const st = store.read();
+    const ok = await signedIn();
+    return {
+      supported: process.platform === 'win32',
+      enabled: !!st?.enabled, active: await shareExists(),
+      computer: computerName(), ips: lanIps(), share: SHARE_NAME, user: `${computerName()}\\${SHARE_USER}`,
+      password: ok && st?.enabled ? st.password : null,
+      folder: st?.folder ?? null, at: st?.at ?? null, warnings: st?.warnings ?? [],
+    };
+  };
+  ipcMain.handle('legajo:getShare', async e => (fromUs(e) ? shareInfo() : null));
+  ipcMain.handle('legajo:setShare', async (e, action: unknown) => {
+    if (!fromUs(e) || !personal || process.platform !== 'win32') return { error: 'No disponible' };
+    if (action !== 'on' && action !== 'off' && action !== 'rotate') return { error: 'Acción no válida' };
+    if (!(await signedIn())) return { error: 'Abre Docunex primero' };
+    const prev = store.read();
+    const folder = (await personal.settings()).hotFolder;
+    mkdirSync(folder, { recursive: true });
+    const password = action === 'on' && prev?.enabled && prev.password ? prev.password : scannerPassword();
+    const r = await runElevated(action === 'off' ? 'off' : 'on', action === 'off' ? (prev?.folder ?? folder) : folder, password);
+    if (!r) return { error: 'Cancelado: Windows no dio permiso de administrador.' };
+    log(`compartir ${action}: ${r.ok ? 'ok' : r.error}`);
+    if (!r.ok) return { error: r.error ?? 'No se pudo completar' };
+    store.write(action === 'off'
+      ? { enabled: false, folder: prev?.folder ?? folder, password: '', at: new Date().toISOString(), warnings: [] }
+      : { enabled: true, folder, password, at: new Date().toISOString(), warnings: r.warnings });
+    return { info: await shareInfo() };
   });
   ipcMain.handle('legajo:getAutoStart', e => fromUs(e) && app.getLoginItemSettings().openAtLogin);
   ipcMain.handle('legajo:setAutoStart', (e, on: boolean) => {

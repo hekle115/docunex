@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, fmtDateTime } from './api';
 import { SectorSelect } from './folders';
-import { desktop } from './desktop';
+import { desktop, type DesktopBridge, type ShareInfo } from './desktop';
 
 export interface HotStatus {
   dir: string | null; running: boolean; lastScan: string | null; processed: number; error: string | null;
@@ -108,6 +108,8 @@ export function PersonalTab({ onChanged }: { onChanged: () => void }) {
           {d && <button onClick={() => d.openPath(s.hotFolder)}>Abrir la carpeta caliente</button>}
         </div>
       </div>
+
+      {d?.getShare && <ShareCard d={d} />}
 
       <div className="card wide">
         <h4>Copias de seguridad</h4>
@@ -225,6 +227,52 @@ function LockCard() {
         {error && <p className="error">{error}</p>}
         <div className="row"><button className={mode === 'remove' ? 'danger' : 'primary'}>{mode === 'remove' ? 'Quitar' : 'Guardar'}</button><button type="button" onClick={reset}>Cancelar</button></div>
       </form>}
+    </div>
+  );
+}
+
+/** Compartir la carpeta caliente en la red para que la copiadora escanee a ella. Solo en Windows. */
+function ShareCard({ d }: { d: DesktopBridge }) {
+  const [info, setInfo] = useState<ShareInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  useEffect(() => { d.getShare?.().then(setInfo); }, [d]);
+  if (!info?.supported) return null;
+  async function run(action: 'on' | 'off' | 'rotate', confirmText?: string) {
+    if (confirmText && !confirm(confirmText)) return;
+    setBusy(true); setMsg('Windows te pedirá permiso de administrador…');
+    const r = await d.setShare!(action);
+    setBusy(false);
+    if (r.error) setMsg(r.error);
+    else { setInfo(r.info!); setMsg(action === 'off' ? 'Se ha dejado de compartir.' : 'Listo. Configura la copiadora con estos datos.'); }
+  }
+  const copy = (t: string) => navigator.clipboard.writeText(t);
+  const Row = ({ k, v }: { k: string; v: string }) => (
+    <tr><th>{k}</th><td><code>{v}</code></td><td><button type="button" className="small" onClick={() => copy(v)}>Copiar</button></td></tr>
+  );
+  return (
+    <div className="card wide">
+      <h4>Compartir con la copiadora</h4>
+      <p className="muted small">Comparte la carpeta caliente en la red de la oficina para que la copiadora pueda «escanear a carpeta» (SMB). Docunex crea un usuario de Windows solo para la copiadora, «{info.user}», con una contraseña propia; solo puede dejar archivos en la carpeta caliente.</p>
+      {info.enabled ? <>
+        {!info.active && <p className="error small">Windows no tiene ahora la carpeta compartida. Pulsa «Volver a compartir».</p>}
+        <table className="list compact"><tbody>
+          <Row k="Carpeta en red" v={`\\\\${info.computer}\\${info.share}`} />
+          {info.ips.map(ip => <Row key={ip} k="Por IP" v={`\\\\${ip}\\${info.share}`} />)}
+          <Row k="Usuario" v={info.user} />
+          {info.password ? <Row k="Contraseña" v={info.password} /> : <tr><th>Contraseña</th><td colSpan={2} className="muted">Abre Docunex para verla</td></tr>}
+        </tbody></table>
+        <p className="muted small">Para una subcarpeta, añade su nombre al final: {`\\\\${info.computer}\\${info.share}\\Facturas`}. Compartida desde {info.at ? fmtDateTime(info.at) : '—'}.</p>
+        {info.warnings.map((w, i) => <p key={i} className="error small">{w}</p>)}
+        <div className="row">
+          <button disabled={busy} onClick={() => run('on')}>Volver a compartir</button>
+          <button disabled={busy} onClick={() => run('rotate', 'Se pondrá una contraseña nueva y habrá que cambiarla también en la copiadora. ¿Seguir?')}>Cambiar contraseña</button>
+          <button disabled={busy} onClick={() => run('off', 'La copiadora dejará de poder escanear a Docunex. ¿Seguir?')}>Dejar de compartir</button>
+        </div>
+      </> : (
+        <button className="primary" disabled={busy} onClick={() => run('on')}>Compartir en red</button>
+      )}
+      {msg && <p className="small">{msg}</p>}
     </div>
   );
 }
