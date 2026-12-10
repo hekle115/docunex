@@ -57,6 +57,12 @@ const ListQuery = z.object({
   status: z.enum(['borrador', 'revision', 'aprobado', 'rechazado']).optional(),
   q: z.string().trim().max(200).optional(),
   expired: z.coerce.boolean().optional(),
+  // Fecha del documento (o de entrada si no se leyó), importe y emisor (nombre o NIF).
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  min: z.coerce.number().min(0).optional(),
+  max: z.coerce.number().min(0).optional(),
+  issuer: z.string().trim().min(1).max(100).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -107,6 +113,20 @@ export const documentRoutes = (deps: AppDeps): FastifyPluginAsync => async (app)
     if (q.matter) add('d.matter_id = ?', q.matter);
     if (q.status) add('d.status = ?', q.status);
     if (q.expired) where.push('d.retain_until IS NOT NULL AND d.retain_until < current_date');
+    const day = 'coalesce(d.doc_date, d.created_at::date)';
+    if (q.from) add(`${day} >= ?::date`, q.from);
+    if (q.to) add(`${day} <= ?::date`, q.to);
+    const amount = "(CASE WHEN jsonb_typeof(d.fields->'importe') = 'number' THEN (d.fields->>'importe')::numeric END)";
+    if (q.min !== undefined) add(`${amount} >= ?::numeric`, q.min);
+    if (q.max !== undefined) add(`${amount} <= ?::numeric`, q.max);
+    if (q.issuer) {
+      const nif = normalizeNif(q.issuer.replace(/[\s.]/g, ''));
+      const name = q.issuer.replace(/[\\%_]/g, m => '\\' + m);
+      params.push(name, nif);
+      const [pn, pf] = [`$${params.length - 1}`, `$${params.length}`];
+      where.push(`(legajo_unaccent(coalesce(d.fields->>'emisor', '')) ILIKE '%' || legajo_unaccent(${pn}) || '%'
+        OR coalesce(d.fields->'nif', '[]'::jsonb) @> jsonb_build_array(${pf}::text))`);
+    }
     let rank = 'NULL::real';
     let snippet = 'NULL';
     if (q.q) {

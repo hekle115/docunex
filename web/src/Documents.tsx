@@ -4,6 +4,17 @@ import type { Session, View } from './App';
 import { DocumentPanel } from './DocumentPanel';
 import type { Folder } from './folders';
 
+const NO_FILTERS = { from: '', to: '', min: '', max: '', issuer: '' };
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** Atajos de fechas, en la hora local del equipo. */
+const QUICK: Array<[string, () => { from: string; to: string }]> = [
+  ['Este mes', () => { const n = new Date(); return { from: iso(new Date(n.getFullYear(), n.getMonth(), 1)), to: iso(n) }; }],
+  ['Mes pasado', () => { const n = new Date(); return { from: iso(new Date(n.getFullYear(), n.getMonth() - 1, 1)), to: iso(new Date(n.getFullYear(), n.getMonth(), 0)) }; }],
+  ['Este trimestre', () => { const n = new Date(); return { from: iso(new Date(n.getFullYear(), Math.floor(n.getMonth() / 3) * 3, 1)), to: iso(n) }; }],
+  ['Este año', () => { const n = new Date(); return { from: iso(new Date(n.getFullYear(), 0, 1)), to: iso(n) }; }],
+  ['Año pasado', () => { const y = new Date().getFullYear() - 1; return { from: `${y}-01-01`, to: `${y}-12-31` }; }],
+];
+
 interface UploadResult { filename: string; status: 'created' | 'duplicate'; cabinetId?: string | null; classifiedBy?: string }
 
 export function Documents({ view, incoming, session, cabinets, matters, onChanged }: {
@@ -13,6 +24,9 @@ export function Documents({ view, incoming, session, cabinets, matters, onChange
   const [total, setTotal] = useState(0);
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<Status | ''>('');
+  const [showFilters, setShowFilters] = useState(false);
+  const [f, setF] = useState(NO_FILTERS);
+  const active = Object.values(f).filter(v => v.trim()).length;
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -31,13 +45,19 @@ export function Documents({ view, incoming, session, cabinets, matters, onChange
     if (view.expired) p.set('expired', '1');
     if (q.trim()) p.set('q', q.trim());
     if (status) p.set('status', status);
+    if (f.from) p.set('from', f.from);
+    if (f.to) p.set('to', f.to);
+    const euros = (v: string) => { const n = Number(v.trim().replace(/\./g, '').replace(',', '.')); return v.trim() && Number.isFinite(n) && n >= 0 ? String(n) : ''; };
+    if (euros(f.min)) p.set('min', euros(f.min));
+    if (euros(f.max)) p.set('max', euros(f.max));
+    if (f.issuer.trim()) p.set('issuer', f.issuer.trim());
     p.set('limit', '100');
     const r = await api.get<{ total: number; documents: DocRow[] }>(`/api/documents?${p}`);
     setDocs(r.documents); setTotal(r.total);
     setChecked(prev => new Set([...prev].filter(id => r.documents.some(d => d.id === id))));
-  }, [view, q, status]);
+  }, [view, q, status, f]);
 
-  useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [load, q]);
+  useEffect(() => { const t = setTimeout(load, q || active ? 250 : 0); return () => clearTimeout(t); }, [load, q, active]);
   // Han entrado documentos por la carpeta caliente: se recarga la lista.
   useEffect(() => { if (incoming) load(); }, [incoming, load]);
 
@@ -87,12 +107,26 @@ export function Documents({ view, incoming, session, cabinets, matters, onChange
           <option value="">Todos los estados</option>
           {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
+        <button className={active ? 'filters-on' : ''} aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}>
+          Filtros{active > 0 && ` (${active})`}
+        </button>
         {canEdit && <>
           <button className="primary" disabled={busy} title={into ? `Se guardan directamente en «${into.path}»` : 'Docunex los clasifica solo'}
             onClick={() => fileInput.current?.click()}>{busy ? 'Procesando…' : into ? 'Subir aquí' : 'Subir documentos'}</button>
           <input ref={fileInput} type="file" multiple hidden onChange={e => { upload([...(e.target.files ?? [])]); e.target.value = ''; }} />
         </>}
       </div>
+      {showFilters && <div className="filters">
+        <label>Fecha desde<input type="date" value={f.from} max={f.to || undefined} onChange={e => setF({ ...f, from: e.target.value })} /></label>
+        <label>Hasta<input type="date" value={f.to} min={f.from || undefined} onChange={e => setF({ ...f, to: e.target.value })} /></label>
+        <label>Importe desde (€)<input inputMode="decimal" placeholder="0" value={f.min} onChange={e => setF({ ...f, min: e.target.value })} /></label>
+        <label>Hasta (€)<input inputMode="decimal" placeholder="sin límite" value={f.max} onChange={e => setF({ ...f, max: e.target.value })} /></label>
+        <label className="wide">Emisor o NIF<input placeholder="Por ejemplo: Papelería Central o B12345678" value={f.issuer} onChange={e => setF({ ...f, issuer: e.target.value })} /></label>
+        <div className="quick">
+          {QUICK.map(([label, range]) => <button key={label} type="button" className="chip" onClick={() => setF({ ...f, ...range() })}>{label}</button>)}
+          {active > 0 && <button type="button" className="link" onClick={() => setF(NO_FILTERS)}>Quitar filtros</button>}
+        </div>
+      </div>}
       {view.cabinet === 'inbox' && <p className="hint">Documentos que el sistema no ha podido archivar con seguridad. Ábrelos, revisa la sugerencia y elige su archivador: Docunex aprende de cada corrección.</p>}
       {notice && <p className="notice">{notice}</p>}
       {canEdit && checked.size > 0 && <div className="bulk">

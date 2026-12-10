@@ -5,7 +5,7 @@ import { audit } from './audit.js';
 import type { Storage } from './storage.js';
 import type { AiClassifier } from './classify/ai.js';
 import type { OcrEngine } from './ocr.js';
-import { extractFields, normalizeNif } from './classify/fields.js';
+import { extractFields, issuerName, normalizeNif } from './classify/fields.js';
 import { maskPII } from './classify/mask.js';
 import { classifyByRules, type CabinetRule } from './classify/rules.js';
 import { extractText, sniffMime } from './extract.js';
@@ -57,6 +57,7 @@ export async function ingestFile(deps: IngestDeps, input: IngestInput): Promise<
 
   const ownNif = normalizeNif(org.tax_id ?? '');
   const issuerNifs = (fields.nif ?? []).filter(n => n !== ownNif);
+  if (!fields.emisor && issuerNifs[0]) { const name = issuerName(text, issuerNifs[0]); if (name) fields.emisor = name; }
   const rules = classifyByRules({ text, filename: input.filename, fields: { ...fields, nif: issuerNifs }, cabinets, matters, learned });
   let cabinetId = rules.cabinetId;
   let confidence = rules.confidence;

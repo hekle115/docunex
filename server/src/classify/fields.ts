@@ -35,3 +35,24 @@ export function parseEuro(s: string): number {
   const n = /,\d{2}$/.test(s) ? s.replace(/\./g, '').replace(',', '.') : s;
   return Math.round(Number(n) * 100) / 100;
 }
+
+/**
+ * Nombre del emisor: lo que acompaña a su NIF en la misma línea
+ * («Papelería Central SL - CIF B12345678» → «Papelería Central SL»).
+ */
+export function issuerName(text: string, nif: string): string | undefined {
+  for (const line of text.split(/\r?\n/)) {
+    const m = [...line.matchAll(NIF_RE)].find(x => normalizeNif(x[0]) === nif);
+    if (!m || m.index === undefined) continue;
+    const clean = (s: string) => s
+      .replace(/\b(?:C\.?I\.?F|N\.?I\.?F|D\.?N\.?I|N\.?I\.?E)\b\.?\s*:?/gi, ' ')
+      .replace(/^(?:emisor|proveedor|raz[oó]n social|empresa|de)\s*:\s*/i, '')
+      .replace(/[\s,;:|·–-]+$/u, '').replace(/^[\s,;:|·–-]+/u, '').replace(/\s+/g, ' ').trim();
+    for (const part of [line.slice(0, m.index), line.slice(m.index + m[0].length)]) {
+      const name = clean(part);
+      if (/^(?:cliente|destinatario|facturar a)\b/i.test(name)) continue;
+      if ((name.match(/\p{L}/gu) ?? []).length >= 3 && name.length <= 80) return name;
+    }
+  }
+  return undefined;
+}

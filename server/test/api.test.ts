@@ -250,6 +250,33 @@ describe('carpetas y tipos de organización', () => {
   });
 });
 
+describe('filtros de búsqueda', () => {
+  it('filtra por fecha, importe y emisor (nombre o NIF)', async () => {
+    const c = await signup(app, 'asesoria', 'filtros@asesoria.test');
+    const fra = (n: string, fecha: string, quien: string, nif: string, total: string) =>
+      `FACTURA Nº ${n}\nFecha: ${fecha}\n${quien} - CIF ${nif}\nBase imponible\nTotal a pagar: ${total} €`;
+    await c.upload('/api/documents', [
+      { name: 'a.txt', content: fra('A-1', '10/01/2026', 'Papelería Central SL', 'B12345678', '121,00') },
+      { name: 'b.txt', content: fra('B-1', '15/06/2026', 'Talleres Ruiz SL', 'B44444444', '1.250,50') },
+      { name: 'c.txt', content: fra('A-2', '20/11/2026', 'Papelería Central SL', 'B12345678', '60,00') },
+    ]);
+    const n = async (qs: string) => (await c.req('GET', `/api/documents?${qs}`)).body.total;
+    expect(await n('')).toBe(3);
+    expect(await n('from=2026-06-01')).toBe(2);
+    expect(await n('from=2026-06-01&to=2026-06-30')).toBe(1);
+    expect(await n('min=100')).toBe(2);
+    expect(await n('min=100&max=500')).toBe(1);
+    expect(await n('issuer=papeleria')).toBe(2);          // sin tilde
+    expect(await n('issuer=B-12.345.678')).toBe(2);       // NIF escrito de cualquier forma
+    expect(await n('issuer=talleres&min=1000')).toBe(1);
+    expect(await n('issuer=nadie')).toBe(0);
+    expect(await n('issuer=%25')).toBe(0);                // «%» no es un comodín
+    const doc = (await c.req('GET', '/api/documents?issuer=talleres')).body.documents[0];
+    expect(doc.fields.emisor).toBe('Talleres Ruiz SL');
+    expect((await c.req('GET', '/api/documents?min=abc')).status).toBe(400);
+  });
+});
+
 describe('plazo de conservación', () => {
   it('«Indefinido» se aplica también a los documentos que ya están en el archivador', async () => {
     const c = await signup(app, 'empresa', 'siempre@empresa.test');

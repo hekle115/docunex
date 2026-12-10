@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractFields, parseEuro } from '../src/classify/fields.js';
+import { extractFields, issuerName, parseEuro } from '../src/classify/fields.js';
 import { maskPII } from '../src/classify/mask.js';
 import { classifyByRules, type CabinetRule } from '../src/classify/rules.js';
 import { flatCabinets, SECTORS } from '../src/sectors.js';
@@ -15,6 +15,13 @@ describe('campos', () => {
   it('extrae fecha, importe, NIF y número', () => {
     const f = extractFields('FACTURA Nº F-2026/118\nFecha: 03/11/2026\nCIF: B-12345678\nTotal factura: 1.234,56 €');
     expect(f).toMatchObject({ fecha: '2026-11-03', importe: 1234.56, nif: ['B12345678'], numero: 'F-2026/118' });
+  });
+  it('saca el nombre del emisor de la línea de su NIF', () => {
+    expect(issuerName('Fecha: 02/12/2026\nPapelería Central SL - CIF B12345678\nCliente: Gestoría Gil', 'B12345678')).toBe('Papelería Central SL');
+    expect(issuerName('Proveedor: Suministros Norte SL, CIF B-11111111', 'B11111111')).toBe('Suministros Norte SL');
+    expect(issuerName('NIF B87654321 - Construcciones Mar SL', 'B87654321')).toBe('Construcciones Mar SL');
+    expect(issuerName('CIF: B-12345678\nTotal 10,00 €', 'B12345678')).toBeUndefined();
+    expect(issuerName('Cliente: Bufete Ejemplo CIF B22222222', 'B22222222')).toBeUndefined();
   });
   it('interpreta importes en formato español', () => {
     expect(parseEuro('1.234,56')).toBe(1234.56);
